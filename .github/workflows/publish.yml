@@ -4,9 +4,6 @@ name: Publish to PyPI
 # Register owner H0rowitz, repo helstrom, workflow publish.yml, environment pypi on PyPI.
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 jobs:

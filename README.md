@@ -5,7 +5,7 @@ Calculate the probability that a weighted sum of independent χ² or Gamma varia
 Use `sf(x)` for the probability above x. If the probability is tiny, `1 - cdf(x)` can round to zero even when `sf(x)` is still useful.
 
 ```bash
-python -m pip install pyhelstrom
+python -m pip install "git+https://github.com/H0rowitz/helstrom.git"
 ```
 
 ```python
