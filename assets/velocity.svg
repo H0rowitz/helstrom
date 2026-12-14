@@ -23,8 +23,8 @@ text { font: 15px 'Sometype Mono', monospace; fill: #191919 }
 <path d="M38 143H922" stroke="#d4d1c7"/>
 <text x="38" y="169">K2-24 HIRES full</text>
 <rect x="242" y="158" width="64" height="10" fill="#d4d1c7"/>
-<rect x="242" y="158" width="57.48" height="10" fill="#c94a1c"/>
-<text x="310" y="168" class="note">13.5</text>
+<rect x="242" y="158" width="60.93" height="10" fill="#c94a1c"/>
+<text x="310" y="168" class="note">14.3</text>
 <rect x="357" y="158" width="64" height="10" fill="#d4d1c7"/>
 <rect x="357" y="158" width="64.00" height="10" fill="#4f4e48"/>
 <text x="425" y="168" class="note">15+</text>
@@ -55,8 +55,8 @@ text { font: 15px 'Sometype Mono', monospace; fill: #191919 }
 <path d="M38 227H922" stroke="#d4d1c7"/>
 <text x="38" y="253">K2-131 HARPS-N full</text>
 <rect x="242" y="242" width="64" height="10" fill="#d4d1c7"/>
-<rect x="242" y="242" width="62.65" height="10" fill="#c94a1c"/>
-<text x="310" y="252" class="note">14.7</text>
+<rect x="242" y="242" width="61.00" height="10" fill="#c94a1c"/>
+<text x="310" y="252" class="note">14.3</text>
 <rect x="357" y="242" width="64" height="10" fill="#d4d1c7"/>
 <rect x="357" y="242" width="64.00" height="10" fill="#4f4e48"/>
 <text x="425" y="252" class="note">15+</text>
@@ -89,8 +89,8 @@ text { font: 15px 'Sometype Mono', monospace; fill: #191919 }
 <path d="M38 311H922" stroke="#d4d1c7"/>
 <text x="38" y="337">K2-131 PFS full</text>
 <rect x="242" y="326" width="64" height="10" fill="#d4d1c7"/>
-<rect x="242" y="326" width="58.18" height="10" fill="#c94a1c"/>
-<text x="310" y="336" class="note">13.6</text>
+<rect x="242" y="326" width="60.88" height="10" fill="#c94a1c"/>
+<text x="310" y="336" class="note">14.3</text>
 <rect x="357" y="326" width="64" height="10" fill="#d4d1c7"/>
 <rect x="357" y="326" width="64.00" height="10" fill="#4f4e48"/>
 <text x="425" y="336" class="note">15+</text>

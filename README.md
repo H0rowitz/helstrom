@@ -25,12 +25,12 @@ Existing packages each solve part of the problem, and each forces a compromise:
 
 | Library | Pure Python (no C++ / Boost / R) | Negative weights and Gaussian noise | Resolves observed tails below `10⁻¹⁴` | Quantiles and `logsf` below `10⁻³⁰⁸` |
 | --- | :---: | :---: | :---: | :---: |
-| **helstrom** | **Yes** | **Yes** | **Yes (`≤ 3.9 × 10⁻¹⁴` err)** | **Yes** |
-| [PascalX](https://github.com/BergmannLab/PascalX) (Ruben 100d) | No (C++17 and Boost) | No (positive weights only) | Yes (`10⁻¹⁷` err, 2× to 10× slower on deep tails) | No |
+| **helstrom** | **Yes** | **Yes** | **Yes (`≤ 5.3 × 10⁻¹⁴` err)** | **Yes** |
+| [PascalX](https://github.com/BergmannLab/PascalX) (Ruben 100d) | No (C++17 and Boost) | No (positive weights only) | Yes (`10⁻¹⁷` err, 9× to 77× slower on observed series) | No |
 | [chi2comb](https://github.com/limix/chi2comb) / [CompQuadForm](https://cran.r-project.org/package=CompQuadForm) (Davies) | No (C or R and Fortran) | Yes | No (returns zero below tolerance) | No |
 | [momentchi2](https://pypi.org/project/momentchi2/) (HBE / LPB4) | Yes (NumPy and SciPy) | No (positive weights only) | No (50%+ error or zero) | No |
 
-If you only need ordinary probabilities above `10⁻⁸` and already have a C or Fortran toolchain, compiled Davies is up to 50× faster. If you need 17 decimal digits on positive weights and can compile Boost, PascalX Ruben 100d gives two to three extra digits. Helstrom covers the square none of them fill: one dependency free Python package that handles mixed signs, Gaussian noise, deep tails, and quantiles without compiling native code.
+If you only need ordinary probabilities above `10⁻⁸` and already have a C or Fortran toolchain, compiled Davies is up to 16× faster on larger designs. If you need 17 decimal digits on positive weights and can compile Boost, PascalX Ruben 100d gives two to three extra digits. Helstrom covers the square none of them fill: one dependency free Python package that handles mixed signs, Gaussian noise, deep tails, and quantiles without compiling native code.
 
 ## Can measurement noise explain the scatter?
 
@@ -51,13 +51,13 @@ uv run python -m examples.radial_velocity
 
 ## What the benchmarks show
 
-On [six calculations from two stars](benchmarks/results/velocity.csv), the largest relative error for Helstrom was 3.37 × 10⁻¹⁴. PascalX with high precision Ruben gave smaller errors on all six. Its double precision Davies routine was faster on several inputs and returned zero for three probabilities below its absolute tolerance. The [benchmark notes](benchmarks/README.md) give the tolerances, timing quartiles and reference calculation.
+On [six calculations from two stars](benchmarks/results/velocity.csv), the largest relative error for Helstrom was 5.39 × 10⁻¹⁵, with median runtimes from 102 to 300 microseconds. PascalX with 100 digit Ruben gave smaller errors on all six at 9× to 77× the runtime. Its double precision Davies routine was faster on two moderate tails, slower on one, and returned zero for the three probabilities below its absolute tolerance. The [benchmark notes](benchmarks/README.md) give the tolerances, timing quartiles and reference calculation.
 
 ![Relative accuracy on six observed velocity calculations](assets/velocity.svg)
 
 These measurements describe a small set of inputs. The [solver](src/helstrom/_core.py) uses numerical integration in double precision. It has no universal guarantee of a particular number of digits or a time per call. If the contour integration cannot resolve a result after retries, it can raise `RuntimeError`. Check extreme or unfamiliar parameter combinations against another method before relying on them.
 
-On [seven regressions using four published time series](benchmarks/serial/REPORT.md), the compiled Davies implementation was faster than Helstrom. It returned zero on two of the smallest probabilities, both below its requested absolute tolerance. The [raw measurements](benchmarks/serial/results.json) include the observed statistics and a separate sweep of artificial thresholds.
+On [seven regressions using four published time series](benchmarks/serial/REPORT.md), the compiled Davies implementation was faster than Helstrom on four of the five cases where Davies returned a nonzero probability, and slower on the smallest design. Davies returned zero on two of the smallest probabilities, both below its requested absolute tolerance, while Helstrom resolved all seven in 0.17 to 1.21 milliseconds. The [raw measurements](benchmarks/serial/results.json) include the observed statistics and a separate sweep of artificial thresholds.
 
 The [noise regression](benchmarks/bench_noise.py) checks seven Gamma distributions with added Gaussian noise at nine thresholds. At a relative error limit of 10⁻¹⁰ the [original solver](benchmarks/results/noise_67b24d9.txt) missed 42 of 63 cases. The [revised solver](benchmarks/results/noise.txt) passed all 63.
 

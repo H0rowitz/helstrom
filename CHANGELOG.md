@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+* Replaced piecewise Gauss Legendre quadrature on a linear asymptote contour with nested adaptive trapezoidal doubling on an analytic hyperbolic contour (`u(θ) = ±a (cosh θ − 1)`, `t(θ) = b sinh θ`) and double exponential vertical substitution for slow algebraic tails at zero.
+* Moved central term summation into CPython C loops via `cmath.log`, `map`, and `math.prod` using the branch free identity `log(1 − r z) = log(−z) + log(r − 1/z)` for `Im(z) > 0`, paired with an inlined fast path for common tail evaluations.
+* Removed unused `log1p` work from `solve_saddle`, added a closed form single term path and a dominant pole initial guess, and relaxed internal saddlepoint tolerance since Cauchy's theorem leaves the contour integral invariant to the crossing point.
+* Cut median runtime by roughly 5× to 10× across observed radial velocity, Durbin Watson, and large weighted sum benchmarks while lowering the worst relative error on the six RadVel cases from 3.37 × 10⁻¹⁴ to 5.39 × 10⁻¹⁵ and on the 63 noise cases from 5.41 × 10⁻¹⁴ to 3.14 × 10⁻¹⁴.
+
 ## 0.2.0 (14 Dec 2026)
 
 ### Breaking changes

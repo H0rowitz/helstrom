@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import cmath
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import repeat
+from operator import mul, sub
 
 from helstrom._math_utils import (
-    GL12,
     LN2,
     LOG_2PI,
     SQRT2,
@@ -46,6 +48,10 @@ class ReducedGammaSum:
     mu_s: float
     s_min: float
     s_max: float
+    s_max_a: float
+    s_min_a: float
+    all_same_a: bool
+    a0: float
     neg: ReducedGammaSum | None
 
 
@@ -82,8 +88,21 @@ def _build_reduced(
         mu = sum(w * (a + b) for w, a, b in zip(ws, as_, bs))
         sig2 = sigma * sigma
         var = scale * scale
-        s_max = min((1.0 / w for w in ws_s if w > 0.0), default=math.inf)
-        s_min = max((1.0 / w for w in ws_s if w < 0.0), default=-math.inf)
+        s_max = math.inf
+        s_max_a = 0.0
+        s_min = -math.inf
+        s_min_a = 0.0
+        for w, a in zip(ws_s, as_):
+            if w > 0.0:
+                pole = 1.0 / w
+                if pole < s_max:
+                    s_max = pole
+                    s_max_a = a
+            elif w < 0.0:
+                pole = 1.0 / w
+                if pole > s_min:
+                    s_min = pole
+                    s_min_a = a
     else:
         scale = 0.0
         ws_s = ()
@@ -94,6 +113,11 @@ def _build_reduced(
         var = 0.0
         s_min = -math.inf
         s_max = math.inf
+        s_max_a = 0.0
+        s_min_a = 0.0
+
+    a0 = as_[0] if len(as_) > 0 else 0.0
+    all_same_a = len(as_) > 0 and all(a == a0 for a in as_)
 
     neg: ReducedGammaSum | None = None
     if build_neg and support == "negative":
@@ -124,6 +148,10 @@ def _build_reduced(
         mu_s=mu_s,
         s_min=s_min,
         s_max=s_max,
+        s_max_a=s_max_a,
+        s_min_a=s_min_a,
+        all_same_a=all_same_a,
+        a0=a0,
         neg=neg,
     )
 
@@ -203,55 +231,135 @@ def cgf_real(p: ReducedGammaSum, s: float) -> tuple[float, float, float]:
     return k, kp, kpp
 
 
-def solve_saddle(p: ReducedGammaSum, x_s: float) -> float:
-    """Solve K'(s) = x_s on (s_min, s_max) using bracketing + safeguarded Newton."""
+def solve_saddle(p: ReducedGammaSum, x_s: float, tol: float = 1e-14) -> float:
+    """Solve K'(s) = x_s on (s_min, s_max) using pole-aware bracketing + safeguarded Newton."""
     if x_s == p.mu_s:
         return 0.0
 
+    ws = p.ws_s
+    as_ = p.as_
+    bs = p.bs
+    sig2 = p.sig2_s
+    is_central = p.total_b == 0.0
+
+    # Exact closed-form saddlepoint for single central Gamma without Gaussian noise
+    if is_central and sig2 == 0.0 and len(ws) == 1:
+        w0 = ws[0]
+        if x_s * w0 > 0.0:
+            s_exact = (1.0 - as_[0] * w0 / x_s) / w0
+            if p.s_min < s_exact < p.s_max:
+                return s_exact
+
+    dx_mu = abs(x_s - p.mu_s)
+
+    def kp_only(s: float) -> float:
+        kp = sig2 * s
+        if is_central:
+            for w, a in zip(ws, as_):
+                kp += a * w / (1.0 - w * s)
+        else:
+            for w, a, b in zip(ws, as_, bs):
+                inv_d = 1.0 / (1.0 - w * s)
+                kp += (a + b * inv_d) * w * inv_d
+        return kp
+
+    def kp_kpp(s: float) -> tuple[float, float]:
+        kp = sig2 * s
+        kpp = sig2
+        if is_central:
+            for w, a in zip(ws, as_):
+                wid = w / (1.0 - w * s)
+                kp += a * wid
+                kpp += a * wid * wid
+        else:
+            for w, a, b in zip(ws, as_, bs):
+                inv_d = 1.0 / (1.0 - w * s)
+                wid = w * inv_d
+                kp += a * wid + b * wid * inv_d
+                kpp += (a + 2.0 * b * inv_d) * wid * wid
+        return kp, kpp
+
+    s_start = math.nan
     if x_s > p.mu_s:
         lo = 0.0
         if math.isfinite(p.s_max):
-            hi = 0.5 * p.s_max
-            pole_tol = 1e-15 * abs(p.s_max)
-            while cgf_real(p, hi)[1] < x_s:
-                lo = hi
-                hi = 0.5 * (hi + p.s_max)
-                if p.s_max - hi <= pole_tol:
-                    return hi
+            s_max = p.s_max
+            pole_tol = 1e-15 * abs(s_max)
+            dx = x_s - p.mu_s
+            a_dom = p.s_max_a if p.s_max_a > 0.0 else 0.5
+            s_guess = s_max * (1.0 - a_dom / (a_dom + dx * s_max))
+            s_guess = min(max(s_guess, 0.5 * s_max), s_max - pole_tol)
+            kp_g, kpp_g = kp_kpp(s_guess)
+            err_g = kp_g - x_s
+            if abs(err_g) <= tol * min(abs(x_s) + abs(kp_g), dx_mu):
+                return s_guess
+            if err_g > 0.0:
+                hi = s_guess
+                s_cand = s_guess - err_g / kpp_g if kpp_g > 0.0 else 0.5 * hi
+                s_start = s_cand if lo < s_cand < hi else 0.5 * hi
+            else:
+                lo = s_guess
+                hi = 0.5 * (s_guess + s_max)
+                while kp_only(hi) < x_s:
+                    lo = hi
+                    hi = 0.5 * (hi + s_max)
+                    if s_max - hi <= pole_tol:
+                        return hi
+                s_cand = s_guess - err_g / kpp_g if kpp_g > 0.0 else 0.5 * (lo + hi)
+                s_start = s_cand if lo < s_cand < hi else 0.5 * (lo + hi)
         else:
             hi = max(1.0, x_s - p.mu_s)
-            while cgf_real(p, hi)[1] < x_s:
+            while kp_only(hi) < x_s:
                 lo = hi
                 hi *= 2.0
                 if hi > 1e300:
                     break
+            s_start = 0.5 * (lo + hi)
     else:
         hi = 0.0
         if math.isfinite(p.s_min):
-            lo = 0.5 * p.s_min
-            pole_tol = 1e-15 * abs(p.s_min)
-            while cgf_real(p, lo)[1] > x_s:
-                hi = lo
-                lo = 0.5 * (lo + p.s_min)
-                if lo - p.s_min <= pole_tol:
-                    return lo
+            s_min = p.s_min
+            pole_tol = 1e-15 * abs(s_min)
+            dx = p.mu_s - x_s
+            a_dom = p.s_min_a if p.s_min_a > 0.0 else 0.5
+            s_guess = s_min * (1.0 - a_dom / (a_dom + dx * abs(s_min)))
+            s_guess = max(min(s_guess, 0.5 * s_min), s_min + pole_tol)
+            kp_g, kpp_g = kp_kpp(s_guess)
+            err_g = kp_g - x_s
+            if abs(err_g) <= tol * min(abs(x_s) + abs(kp_g), dx_mu):
+                return s_guess
+            if err_g < 0.0:
+                lo = s_guess
+                s_cand = s_guess - err_g / kpp_g if kpp_g > 0.0 else 0.5 * lo
+                s_start = s_cand if lo < s_cand < hi else 0.5 * lo
+            else:
+                hi = s_guess
+                lo = 0.5 * (s_guess + s_min)
+                while kp_only(lo) > x_s:
+                    hi = lo
+                    lo = 0.5 * (lo + s_min)
+                    if lo - s_min <= pole_tol:
+                        return lo
+                s_cand = s_guess - err_g / kpp_g if kpp_g > 0.0 else 0.5 * (lo + hi)
+                s_start = s_cand if lo < s_cand < hi else 0.5 * (lo + hi)
         else:
             lo = -max(1.0, p.mu_s - x_s)
-            while cgf_real(p, lo)[1] > x_s:
+            while kp_only(lo) > x_s:
                 hi = lo
                 lo *= 2.0
                 if lo < -1e300:
                     break
+            s_start = 0.5 * (lo + hi)
 
-    s = 0.5 * (lo + hi)
+    s = s_start
     for _ in range(100):
-        _, kp, kpp = cgf_real(p, s)
+        kp, kpp = kp_kpp(s)
         err = kp - x_s
         if err > 0.0:
             hi = s
         else:
             lo = s
-        if abs(err) <= 1e-14 * (abs(x_s) + abs(kp) + 1e-300) or (hi - lo) <= 1e-15 * (
+        if abs(err) <= tol * min(abs(x_s) + abs(kp), dx_mu) or (hi - lo) <= 1e-15 * (
             abs(s) + 1e-300
         ):
             return s
@@ -294,16 +402,319 @@ def _eval_positive_small_x(p: ReducedGammaSum, x: float) -> tuple[float, float] 
     return log_cdf, log_pdf
 
 
+def _quad_central_tail_fast(
+    rs_t: tuple[float, ...],
+    as_: tuple[float, ...],
+    total_a: float,
+    all_same_a: bool,
+    a0: float,
+    c: float,
+    sig2_s: float,
+    lin_coef: float,
+    b_scale: float,
+    sgn_u: float,
+    a_coef: float,
+    max_r: float,
+    th_safe_max: float,
+    is_cdf: bool,
+    rel_tol: float,
+) -> tuple[float, float] | None:
+    """Fast module-level inlined adaptive trapezoidal quadrature for central tail integrals.
+
+    Returns (val_tail, sum_abs_tail_times_h) on verified convergence, or None to fall
+    back to the general contour solver (tiny scale_z, huge scale_z, or non-convergence).
+    """
+    n_terms = len(rs_t)
+    all_unit_a = all_same_a and a0 == 1.0 and n_terms >= 2
+    sgn_tail = -1.0 if is_cdf else 1.0
+    half_sig2 = 0.5 * sig2_s
+    half_a_coef = 0.5 * sgn_u * a_coef
+    sgn_a_coef = sgn_u * a_coef
+    use_c_map_same = all_same_a and n_terms >= 3
+    use_c_map_gen = (not all_same_a) and n_terms >= 4
+    terms_c = (
+        tuple(zip(rs_t, as_))
+        if (not all_unit_a and not use_c_map_same and not use_c_map_gen)
+        else ()
+    )
+
+    m_exp = math.exp
+    m_log = math.log
+    m_prod = math.prod
+    m_isfinite = math.isfinite
+    c_log = cmath.log
+    c_exp = cmath.exp
+    _sub = sub
+    _mul = mul
+    _rep = repeat
+    _map = map
+    _sum = sum
+
+    h = 0.22 if a_coef > 0.0 else 0.26
+    f0 = sgn_tail * (b_scale / c)
+    s_tail = 0.5 * f0
+    sum_abs = 0.5 * abs(f0)
+    cut_re = -42.0
+
+    e_h = m_exp(h)
+    inv_e_h = 1.0 / e_h
+    e_th = e_h
+    inv_e_th = inv_e_h
+    k_stop = 1
+    coarse_decayed = False
+
+    for k in range(1, 513):
+        th = k * h
+        if th > th_safe_max:
+            return None
+        sh = 0.5 * (e_th - inv_e_th)
+        ch = 0.5 * (e_th + inv_e_th)
+        if a_coef != 0.0:
+            em1 = e_th - 1.0
+            u = half_a_coef * (em1 * em1 * inv_e_th)
+            du = sgn_a_coef * sh
+        else:
+            u = 0.0
+            du = 0.0
+        t = b_scale * sh
+        dt = b_scale * ch
+        e_th *= e_h
+        inv_e_th *= inv_e_h
+
+        scale_z = max_r * (abs(u) + t)
+        if scale_z < 1e-4 or scale_z >= 1e100:
+            return None
+
+        z = complex(u, t)
+        inv_z = 1.0 / z
+        if all_unit_a:
+            prod_p = m_prod(_map(_sub, rs_t, _rep(inv_z)))
+            if not (1e-180 < abs(prod_p) < 1e180):
+                return None
+            try:
+                z_pow = (-z) ** n_terms
+            except OverflowError:
+                return None
+            if not (1e-180 < abs(z_pow) < 1e180):
+                return None
+            denom = z_pow * prod_p
+            ad = abs(denom)
+            if not (1e-250 < ad < 1e250):
+                return None
+            lin_e = (half_sig2 * z + lin_coef) * z
+            re_e = lin_e.real - m_log(ad)
+            if re_e < -700.0:
+                tv = 0.0
+            elif -650.0 < lin_e.real < 650.0:
+                tv = sgn_tail * ((c_exp(lin_e) / denom) * complex(dt, -du) / complex(c + u, t)).real
+            else:
+                return None
+        elif n_terms == 1:
+            r0, a_0 = terms_c[0]
+            expo = (half_sig2 * z + lin_coef) * z - a_0 * (c_log(-z) + c_log(r0 - inv_z))
+            re_e = expo.real
+            tv = (
+                0.0
+                if re_e < -700.0
+                else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+            )
+        elif use_c_map_same:
+            s_log = a0 * _sum(_map(c_log, _map(_sub, rs_t, _rep(inv_z))), 0j)
+            expo = (half_sig2 * z + lin_coef) * z - total_a * c_log(-z) - s_log
+            re_e = expo.real
+            tv = (
+                0.0
+                if re_e < -700.0
+                else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+            )
+        elif use_c_map_gen:
+            s_log = _sum(_map(_mul, as_, _map(c_log, _map(_sub, rs_t, _rep(inv_z)))), 0j)
+            expo = (half_sig2 * z + lin_coef) * z - total_a * c_log(-z) - s_log
+            re_e = expo.real
+            tv = (
+                0.0
+                if re_e < -700.0
+                else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+            )
+        else:
+            s_log = 0j
+            for r_i, a_i in terms_c:
+                s_log += a_i * c_log(r_i - inv_z)
+            expo = (half_sig2 * z + lin_coef) * z - total_a * c_log(-z) - s_log
+            re_e = expo.real
+            tv = (
+                0.0
+                if re_e < -700.0
+                else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+            )
+
+        s_tail += tv
+        sum_abs += abs(tv)
+        k_stop = k
+
+        if k >= 4 and re_e < cut_re:
+            st_h = abs(s_tail * h)
+            if st_h < 1e-2:
+                new_cut = max(-120.0, -42.0 + m_log(max(st_h, 1e-300)))
+                if new_cut < cut_re:
+                    cut_re = new_cut
+                    continue
+            if abs(tv) <= 1e-16 * max(abs(s_tail), 1e-300):
+                coarse_decayed = True
+                break
+
+    if not coarse_decayed:
+        return None
+
+    prev_tail = (s_tail * h) / math.pi
+    cur_k_max = k_stop
+
+    for level in range(1, 5):
+        h *= 0.5
+        e_step = m_exp(2.0 * h)
+        inv_e_step = 1.0 / e_step
+        e_th = m_exp(h)
+        inv_e_th = 1.0 / e_th
+        s_add = 0.0
+        add_abs = 0.0
+        min_odd_stop = 2 * cur_k_max - 1
+        k = 1
+        decayed = False
+
+        while k <= 8192:
+            th = k * h
+            if th > th_safe_max:
+                return None
+            sh = 0.5 * (e_th - inv_e_th)
+            ch = 0.5 * (e_th + inv_e_th)
+            if a_coef != 0.0:
+                em1 = e_th - 1.0
+                u = half_a_coef * (em1 * em1 * inv_e_th)
+                du = sgn_a_coef * sh
+            else:
+                u = 0.0
+                du = 0.0
+            t = b_scale * sh
+            dt = b_scale * ch
+            e_th *= e_step
+            inv_e_th *= inv_e_step
+
+            scale_z = max_r * (abs(u) + t)
+            if scale_z < 1e-4 or scale_z >= 1e100:
+                return None
+
+            z = complex(u, t)
+            inv_z = 1.0 / z
+            if all_unit_a:
+                prod_p = m_prod(_map(_sub, rs_t, _rep(inv_z)))
+                if not (1e-180 < abs(prod_p) < 1e180):
+                    return None
+                try:
+                    z_pow = (-z) ** n_terms
+                except OverflowError:
+                    return None
+                if not (1e-180 < abs(z_pow) < 1e180):
+                    return None
+                denom = z_pow * prod_p
+                ad = abs(denom)
+                if not (1e-250 < ad < 1e250):
+                    return None
+                lin_e = (half_sig2 * z + lin_coef) * z
+                re_e = lin_e.real - m_log(ad)
+                if re_e < -700.0:
+                    tv = 0.0
+                elif -650.0 < lin_e.real < 650.0:
+                    tv = (
+                        sgn_tail
+                        * ((c_exp(lin_e) / denom) * complex(dt, -du) / complex(c + u, t)).real
+                    )
+                else:
+                    return None
+            elif n_terms == 1:
+                r0, a_0 = terms_c[0]
+                expo = (half_sig2 * z + lin_coef) * z - a_0 * (c_log(-z) + c_log(r0 - inv_z))
+                re_e = expo.real
+                tv = (
+                    0.0
+                    if re_e < -700.0
+                    else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+                )
+            elif use_c_map_same:
+                s_log = a0 * _sum(_map(c_log, _map(_sub, rs_t, _rep(inv_z))), 0j)
+                expo = (half_sig2 * z + lin_coef) * z - total_a * c_log(-z) - s_log
+                re_e = expo.real
+                tv = (
+                    0.0
+                    if re_e < -700.0
+                    else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+                )
+            elif use_c_map_gen:
+                s_log = _sum(_map(_mul, as_, _map(c_log, _map(_sub, rs_t, _rep(inv_z)))), 0j)
+                expo = (half_sig2 * z + lin_coef) * z - total_a * c_log(-z) - s_log
+                re_e = expo.real
+                tv = (
+                    0.0
+                    if re_e < -700.0
+                    else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+                )
+            else:
+                s_log = 0j
+                for r_i, a_i in terms_c:
+                    s_log += a_i * c_log(r_i - inv_z)
+                expo = (half_sig2 * z + lin_coef) * z - total_a * c_log(-z) - s_log
+                re_e = expo.real
+                tv = (
+                    0.0
+                    if re_e < -700.0
+                    else sgn_tail * (c_exp(expo) * complex(dt, -du) / complex(c + u, t)).real
+                )
+
+            s_add += tv
+            add_abs += abs(tv)
+            if (
+                k >= min_odd_stop
+                and re_e < cut_re
+                and abs(tv) <= 1e-16 * max(abs(s_tail + s_add), 1e-300)
+            ):
+                decayed = True
+                cur_k_max = max(cur_k_max * 2, k)
+                break
+            k += 2
+
+        if not decayed:
+            return None
+
+        s_tail += s_add
+        sum_abs += add_abs
+        val_tail = (s_tail * h) / math.pi
+        if (
+            (level >= 2 or k_stop >= 6)
+            and val_tail > 0.0
+            and m_isfinite(val_tail)
+            and abs(val_tail - prev_tail) <= rel_tol * val_tail
+        ):
+            sat = sum_abs * h
+            if sat <= 1e9 * val_tail * math.pi:
+                return val_tail, sat
+            return None
+        prev_tail = val_tail
+
+    return None
+
+
 def helstrom_core(
     p: ReducedGammaSum, x: float, mode: str
 ) -> tuple[float, str] | tuple[float, float, float, str]:
-    """Run Helstrom saddlepoint shifted contour quadrature for standardized Q_s.
+    """Run Helstrom saddlepoint-shifted contour quadrature for standardized Q_s.
+
+    Uses an analytic hyperbolic or double-exponential Bromwich contour with nested
+    adaptive trapezoidal doubling, reusing every prior evaluation on refinement.
 
     If mode in ("tail", "pdf"), returns (log_val, side).
     If mode == "both", returns (log_tail, log_pdf, log_pdf_minus_log_tail, side).
     """
     x_s = x / p.scale
-    c_hat = solve_saddle(p, x_s)
+    c_hat = solve_saddle(p, x_s, tol=1e-6)
 
     is_pdf = mode == "pdf"
     is_both = mode == "both"
@@ -330,7 +741,34 @@ def helstrom_core(
     sig2_s = p.sig2_s
     is_central = p.total_b == 0.0
 
-    max_wc = max((abs(w * c) for w in ws_s), default=0.0)
+    # Single-pass construction of ds, rs, max_wc, max_r, d_pos, d_neg
+    ds: list[float] = []
+    rs: list[float] = []
+    max_wc = 0.0
+    max_r = 0.0
+    d_pos = math.inf
+    d_neg = math.inf
+    for w in ws_s:
+        wc = w * c
+        awc = abs(wc)
+        if awc > max_wc:
+            max_wc = awc
+        d_i = 1.0 - wc
+        r_i = w / d_i
+        ds.append(d_i)
+        rs.append(r_i)
+        ar = abs(r_i)
+        if ar > max_r:
+            max_r = ar
+        if r_i > 0.0:
+            inv_r = 1.0 / r_i
+            if inv_r < d_pos:
+                d_pos = inv_r
+        elif r_i < 0.0:
+            inv_r = -1.0 / r_i
+            if inv_r < d_neg:
+                d_neg = inv_r
+
     if max_wc < 0.1:
         psi0 = 0.5 * sig2_s * c * c - c * (x_s - p.mu_s)
         kp0_minus_mu = sig2_s * c
@@ -347,8 +785,6 @@ def helstrom_core(
         psi0 = k0 - c * x_s
         delta_kp = kp0 - x_s
 
-    ds = [1.0 - w * c for w in ws_s]
-    rs = [w / d for w, d in zip(ws_s, ds)]
     density_scale = p.scale
     if abs(c) > 1e100 and sig2_s == 0.0 and x_s == 0.0:
         # At zero the contour can be measured in units of |c|. Otherwise
@@ -359,6 +795,9 @@ def helstrom_core(
         delta_kp *= factor
         kpp0 = sum((a + 2.0 * b / d) * r * r for a, b, d, r in zip(as_, bs, ds, rs))
         density_scale /= factor
+        max_r = max((abs(r_i) for r_i in rs), default=0.0)
+        d_pos = min((1.0 / r_i for r_i in rs if r_i > 0.0), default=math.inf)
+        d_neg = min((-1.0 / r_i for r_i in rs if r_i < 0.0), default=math.inf)
     if not (kpp0 > 0.0 and math.isfinite(kpp0)):
         if psi0 == -math.inf:
             if is_both:
@@ -367,26 +806,103 @@ def helstrom_core(
         raise RuntimeError("Contour quadrature cannot resolve the saddlepoint curvature")
 
     inv_sqrt_kpp = 1.0 / math.sqrt(kpp0)
-    max_r = max((abs(r_i) for r_i in rs), default=0.0)
+    rs_t = tuple(rs)
+    n_terms = len(rs_t)
     lin_coef = sig2_s * c - x_s
     sig_s = math.sqrt(sig2_s) if sig2_s > 0.0 else 0.0
     is_cdf = side == "cdf"
+    total_a = p.total_a
+    all_same_a = p.all_same_a
+    a0 = p.a0
+    use_inv_z_factor = total_a <= 200.0
+    is_x0_no_sigma = x_s == 0.0 and sig2_s == 0.0 and n_terms > 0
+
+    d_zero = abs(c) if want_tail else math.inf
+    b_scale = min(inv_sqrt_kpp, d_pos, d_neg, d_zero)
+    if delta_kp != 0.0:
+        b_scale = min(b_scale, 2.0 / abs(delta_kp))
+    if not (b_scale > 0.0 and math.isfinite(b_scale)):
+        b_scale = inv_sqrt_kpp
+
+    log_half_b = math.log(0.5 * b_scale) if b_scale > 0.0 else -700.0
+    th_safe_max = max(0.0, min(230.0, 230.0 - log_half_b))
+
+    if sig2_s == 0.0:
+        default_beta = 0.75 if x_s != 0.0 else 0.0
+    else:
+        default_beta = 0.75 if (abs(lin_coef) > 1.5 * sig_s) else 0.0
+
+    # Near the true saddlepoint (small |delta_kp|), trapezoidal error squares on halving
+    # (3e-8 agreement certifies ~1e-15). When c is clamped away from c_hat, the integrand
+    # oscillates so require tighter agreement directly.
+    pass_tol = 1e-11 if abs(delta_kp) * inv_sqrt_kpp > 0.1 else 3e-8
+
+    # Module-level inlined fast path for the common central tail case (zero closure overhead)
+    if (
+        mode == "tail"
+        and is_central
+        and use_inv_z_factor
+        and n_terms > 0
+        and max_r * b_scale >= 0.05
+        and (sig2_s == 0.0 and total_a >= 0.5)
+        and not (is_x0_no_sigma and total_a < 2.5)
+    ):
+        if default_beta > 0.0 and lin_coef != 0.0:
+            sgn_u_f = -1.0 if lin_coef > 0.0 else 1.0
+            a_coef_f = default_beta * b_scale
+            pos_drift_f = sgn_u_f * delta_kp
+            if pos_drift_f > 0.0:
+                a_coef_f = min(a_coef_f, 0.5 * kpp0 * b_scale * b_scale / pos_drift_f)
+        else:
+            sgn_u_f = 0.0
+            a_coef_f = 0.0
+        fast_res = _quad_central_tail_fast(
+            rs_t,
+            as_,
+            total_a,
+            all_same_a,
+            a0,
+            c,
+            sig2_s,
+            lin_coef,
+            b_scale,
+            sgn_u_f,
+            a_coef_f,
+            max_r,
+            th_safe_max,
+            is_cdf,
+            pass_tol,
+        )
+        if fast_res is not None:
+            return psi0 + math.log(fast_res[0]), side
+
+    all_unit_a = is_central and all_same_a and a0 == 1.0 and n_terms >= 2 and use_inv_z_factor
 
     if is_central:
-        terms_c = tuple(zip(rs, as_))
+        terms_c = tuple(zip(rs_t, as_))
         terms_nc: tuple[tuple[float, float, float], ...] = ()
     else:
         terms_c = ()
-        terms_nc = tuple((r_i, a, b / d) for r_i, a, b, d in zip(rs, as_, bs, ds))
+        terms_nc = tuple((r_i, a, b / d) for r_i, a, b, d in zip(rs_t, as_, bs, ds))
 
-    use_log_t_tail = x_s == 0.0 and sig2_s == 0.0 and len(rs) > 0
-    if use_log_t_tail:
-        min_abs_r = min(abs(r_i) for r_i in rs)
-        t_switch = max(10.0 / min_abs_r, 10.0 * abs(c))
+    # Asymptotic constants for x_s == 0, sig2_s == 0 (when t > ~1e100)
+    if is_x0_no_sigma:
+        v_terms = tuple(
+            (
+                abs(r_i),
+                math.log(abs(r_i)),
+                1.0 if r_i > 0.0 else -1.0,
+                a,
+                0.0 if is_central else (b / d),
+            )
+            for r_i, a, b, d in zip(rs_t, as_, bs, ds)
+        )
+        asymp_im = sum(a * (_HALF_PI if r_i > 0.0 else -_HALF_PI) for r_i, a in zip(rs_t, as_))
     else:
-        t_switch = math.inf
+        v_terms = ()
+        asymp_im = 0.0
 
-    # Local math bindings for fast inner loop
+    # Local math/C-builtin bindings for fast inner loop
     m_hypot = math.hypot
     m_log = math.log
     m_log1p = math.log1p
@@ -396,53 +912,31 @@ def helstrom_core(
     m_expm1 = math.expm1
     m_cos = math.cos
     m_sin = math.sin
-    m_ceil = math.ceil
+    m_sinh = math.sinh
+    m_cosh = math.cosh
     m_sqrt = math.sqrt
     m_isfinite = math.isfinite
-    gl12 = GL12
+    m_prod = math.prod
+    c_log = cmath.log
+    c_exp = cmath.exp
+    _sub = sub
+    _mul = mul
+    _rep = repeat
+    _map = map
+    _sum = sum
 
-    def contour_params(beta_val: float) -> tuple[float, float, float, float]:
-        if beta_val == 0.0 or lin_coef == 0.0:
-            return 0.0, 0.0, 0.0, 0.0
-        sgn_u = -1.0 if lin_coef > 0.0 else 1.0
-        pos_drift = sgn_u * delta_kp
-        t0_val = 2.0 * inv_sqrt_kpp
-        if pos_drift > 0.0:
-            t0_val = max(t0_val, 2.0 * beta_val * pos_drift / kpp0)
-        elif pos_drift < -0.5 * abs(lin_coef):
-            # Saddlepoint stopped near a pole so linear drift already dominates decay
-            t0_val = min(t0_val, 2.0 / abs(lin_coef))
-        u_max_val = abs(lin_coef) / sig2_s if sig2_s > 0.0 else math.inf
-        return beta_val, sgn_u, t0_val, u_max_val
-
-    if sig2_s == 0.0:
-        default_beta = 0.85 if x_s != 0.0 else 0.0
-    else:
-        default_beta = 0.85 if (abs(lin_coef) > 1.5 * sig_s) else 0.0
-
-    # Estimate Gamma factor variation across the Gaussian or linear decay scale
-    # to enable cancellation free baseline subtraction when |Delta K_Gamma| is small.
-    def should_subtract(beta_val: float, sgn_u: float, t0_val: float, u_max_val: float) -> bool:
-        if use_log_t_tail or len(rs) == 0:
+    def should_subtract(beta_val: float) -> bool:
+        if is_x0_no_sigma or n_terms == 0 or (sig2_s == 0.0 and total_a >= 0.5):
             return False
         t_g = m_sqrt(84.0 / sig2_s) if sig2_s > 0.0 else math.inf
         t_lin = (
-            t0_val + 42.0 / (beta_val * abs(lin_coef))
-            if (beta_val > 0.0 and lin_coef != 0.0)
-            else math.inf
+            42.0 / (beta_val * abs(lin_coef)) if (beta_val > 0.0 and lin_coef != 0.0) else math.inf
         )
         t_est = min(t_g, t_lin)
         if not m_isfinite(t_est):
             return False
-        if beta_val != 0.0:
-            rr = m_hypot(t_est, t0_val)
-            u0_e = beta_val * (t_est * t_est) / (rr + t0_val)
-            if m_isfinite(u_max_val):
-                u_e = sgn_u * u0_e / m_hypot(1.0, u0_e / u_max_val)
-            else:
-                u_e = sgn_u * u0_e
-        else:
-            u_e = 0.0
+        sgn_u_e = (-1.0 if lin_coef > 0.0 else 1.0) if (beta_val > 0.0 and lin_coef != 0.0) else 0.0
+        u_e = sgn_u_e * beta_val * t_est
         gam_mag = 0.0
         if is_central:
             for r_i, a in terms_c:
@@ -454,6 +948,8 @@ def helstrom_core(
                     re_i = -a * m_log(m_hypot(q, dt))
                 im_i = a * m_atan2(dt, q)
                 gam_mag += abs(re_i) + abs(im_i)
+                if gam_mag >= 0.25:
+                    return False
         else:
             for r_i, a, bd in terms_nc:
                 du = r_i * u_e
@@ -476,6 +972,8 @@ def helstrom_core(
                         re_i += bd * ((q * inv_h) * inv_h - 1.0)
                         im_i += bd * ((dt * inv_h) * inv_h)
                 gam_mag += abs(re_i) + abs(im_i)
+                if gam_mag >= 0.25:
+                    return False
         return gam_mag < 0.25
 
     def compute_baselines() -> tuple[float, float]:
@@ -509,57 +1007,39 @@ def helstrom_core(
     def run_pass(
         beta_in: float,
         use_sub: bool,
-        div_hi: float,
-        div_lo: float,
-        h_scale: float,
-        max_steps: int,
-        max_subpanels: int,
+        h_init_scale: float,
+        rel_tol: float,
+        max_levels: int,
     ) -> tuple[float, float, float, float, bool]:
-        beta, sgn_u, t0, u_max = contour_params(beta_in)
-        use_cap = beta != 0.0 and sig2_s > 0.0
-        inv_u_max = (1.0 / u_max) if (use_cap and u_max > 0.0) else 0.0
+        if beta_in > 0.0 and lin_coef != 0.0:
+            sgn_u = -1.0 if lin_coef > 0.0 else 1.0
+            a_coef = beta_in * b_scale
+            pos_drift = sgn_u * delta_kp
+            if pos_drift > 0.0:
+                a_coef = min(a_coef, 0.5 * kpp0 * b_scale * b_scale / pos_drift)
+        else:
+            sgn_u = 0.0
+            a_coef = 0.0
+
+        decay_rate = total_a if mode == "tail" else (total_a - 1.0)
+        use_de_vert = is_x0_no_sigma and a_coef == 0.0 and decay_rate < 2.5
+
         base_tail, base_pdf = compute_baselines() if use_sub else (0.0, 0.0)
         pi_base_tail = math.pi * base_tail
         pi_base_pdf = math.pi * base_pdf
 
-        if use_sub:
-
-            def eval_pt(t: float) -> tuple[float, float, float, float]:
-                if beta != 0.0:
-                    r = m_hypot(t, t0)
-                    u0 = beta * (t * t) / (r + t0)
-                    u0p = beta * t / r
-                    if use_cap:
-                        z = u0 * inv_u_max
-                        inv_f = m_hypot(1.0, z)
-                        u_mag = u0 / inv_f
-                        u = sgn_u * u_mag
-                        up = sgn_u * u0p / (inv_f * inv_f * inv_f)
-                    else:
-                        u = sgn_u * u0
-                        up = sgn_u * u0p
-                        z = 0.0
-                        inv_f = 1.0
-                else:
-                    u = 0.0
-                    up = 0.0
-                    z = 0.0
-                    inv_f = 1.0
-
-                si = t
-                if use_cap:
-                    u_mag_v = abs(u)
-                    re_g = -0.5 * sig2_s * (si * si + u_mag_v * (2.0 * u_max - u_mag_v))
-                    im_g = si * lin_coef / (inv_f * (inv_f + z))
-                else:
-                    re_g = 0.5 * sig2_s * (u * u - si * si) + u * lin_coef
-                    im_g = sig2_s * u * si + si * lin_coef
+        def eval_coord(
+            u: float, t: float, du_dth: float, dt_dth: float
+        ) -> tuple[float, float, float]:
+            if use_sub:
+                re_g = 0.5 * sig2_s * (u * u - t * t) + u * lin_coef
+                im_g = t * (sig2_s * u + lin_coef)
                 re_gam = 0.0
                 im_gam = 0.0
                 if is_central:
                     for r_i, a in terms_c:
                         du = r_i * u
-                        dt = r_i * si
+                        dt = r_i * t
                         q = 1.0 - du
                         if abs(du) + abs(dt) < 0.05:
                             v = (-2.0 * du + du * du) + dt * dt
@@ -574,7 +1054,7 @@ def helstrom_core(
                 else:
                     for r_i, a, bd in terms_nc:
                         du = r_i * u
-                        dt = r_i * si
+                        dt = r_i * t
                         q = 1.0 - du
                         if abs(du) + abs(dt) < 0.05:
                             v = (-2.0 * du + du * du) + dt * dt
@@ -601,410 +1081,443 @@ def helstrom_core(
                                 re_gam += bd * ((q * inv_h) * inv_h - 1.0)
                                 im_gam += bd * ((dt * inv_h) * inv_h)
 
-                im_track = im_g + im_gam
-                if re_g < -700.0 and (re_g + re_gam) < -700.0:
-                    return 0.0, 0.0, re_g, im_track
-
-                amp_g = m_exp(re_g)
-                cg = m_cos(im_g)
-                sg = m_sin(im_g)
-                if re_gam < -700.0:
-                    dr = -1.0
-                    di = 0.0
+                re_tot = re_g + re_gam
+                re_eff = max(re_g, re_tot)
+                if re_eff < -700.0:
+                    return 0.0, 0.0, re_eff
+                if re_gam > 50.0 or re_g < -700.0:
+                    if re_tot < -700.0:
+                        return 0.0, 0.0, re_eff
+                    amp_tot = m_exp(re_tot)
+                    im_tot = im_g + im_gam
+                    re_f = amp_tot * m_cos(im_tot)
+                    im_f = amp_tot * m_sin(im_tot)
                 else:
-                    eg = m_exp(re_gam)
-                    sh = m_sin(0.5 * im_gam)
-                    dr = m_expm1(re_gam) - 2.0 * eg * sh * sh
-                    di = eg * m_sin(im_gam)
-                re_f = amp_g * (cg * dr - sg * di)
-                im_f = amp_g * (sg * dr + cg * di)
-
-                pdf_v = (re_f + up * im_f) if want_pdf else 0.0
+                    amp_g = m_exp(re_g)
+                    cg = m_cos(im_g)
+                    sg = m_sin(im_g)
+                    if re_gam < -700.0:
+                        dr = -1.0
+                        di = 0.0
+                    else:
+                        eg = m_exp(re_gam)
+                        sh = m_sin(0.5 * im_gam)
+                        dr = m_expm1(re_gam) - 2.0 * eg * sh * sh
+                        di = eg * m_sin(im_gam)
+                    re_f = amp_g * (cg * dr - sg * di)
+                    im_f = amp_g * (sg * dr + cg * di)
+                pdf_v = (dt_dth * re_f + du_dth * im_f) if want_pdf else 0.0
                 if want_tail:
                     sr = c + u
-                    hs = m_hypot(sr, si)
+                    hs = m_hypot(sr, t)
                     inv_hs = 1.0 / hs
                     srh = sr * inv_hs
-                    sih = si * inv_hs
-                    a_coef = srh - up * sih
-                    b_coef = sih + up * srh
-                    tail_v = (re_f * a_coef + im_f * b_coef) * inv_hs
+                    sih = t * inv_hs
+                    a_c = dt_dth * srh - du_dth * sih
+                    b_c = dt_dth * sih + du_dth * srh
+                    tail_v = (re_f * a_c + im_f * b_c) * inv_hs
                     if is_cdf:
                         tail_v = -tail_v
                 else:
                     tail_v = 0.0
-                return tail_v, pdf_v, re_g, im_track
-        else:
+                return tail_v, pdf_v, re_eff
 
-            def eval_pt(t: float) -> tuple[float, float, float, float]:
-                if beta != 0.0:
-                    r = m_hypot(t, t0)
-                    u0 = beta * (t * t) / (r + t0)
-                    u0p = beta * t / r
-                    if use_cap:
-                        z = u0 * inv_u_max
-                        inv_f = m_hypot(1.0, z)
-                        u_mag = u0 / inv_f
-                        u = sgn_u * u_mag
-                        up = sgn_u * u0p / (inv_f * inv_f * inv_f)
+            # Non-subtracted main path
+            scale_z = max_r * (abs(u) + t)
+            if scale_z < 0.02:
+                re_exp = 0.5 * sig2_s * (u * u - t * t) + u * delta_kp
+                im_exp = sig2_s * u * t + t * delta_kp
+                if is_central:
+                    for r_i, a in terms_c:
+                        du = r_i * u
+                        dt = r_i * t
+                        q = 1.0 - du
+                        v = (-2.0 * du + du * du) + dt * dt
+                        re_exp += -0.5 * a * (log1p_minus_x(v) + du * du + dt * dt)
+                        im_exp += a * (atan_minus_x(dt / q) + dt * du / q)
+                else:
+                    for r_i, a, bd in terms_nc:
+                        du = r_i * u
+                        dt = r_i * t
+                        q = 1.0 - du
+                        v = (-2.0 * du + du * du) + dt * dt
+                        re_exp += -0.5 * a * (log1p_minus_x(v) + du * du + dt * dt)
+                        im_exp += a * (atan_minus_x(dt / q) + dt * du / q)
+                        if bd != 0.0:
+                            inv_den = bd / (q * q + dt * dt)
+                            du2_m_dt2 = du * du - dt * dt
+                            re_exp += inv_den * (du2_m_dt2 * q - 2.0 * du * dt * dt)
+                            im_exp += inv_den * (2.0 * du * dt * q + du2_m_dt2 * dt)
+                if re_exp < -700.0:
+                    return 0.0, 0.0, re_exp
+                fz = m_exp(re_exp) * complex(m_cos(im_exp), m_sin(im_exp))
+            elif scale_z < 1e100:
+                z = complex(u, t)
+                if all_unit_a:
+                    inv_z = 1.0 / z
+                    prod_p = m_prod(_map(_sub, rs_t, _rep(inv_z)))
+                    if 1e-180 < abs(prod_p) < 1e180:
+                        try:
+                            z_pow = (-z) ** n_terms
+                        except OverflowError:
+                            z_pow = 0j
+                        if 1e-180 < abs(z_pow) < 1e180:
+                            denom = z_pow * prod_p
+                            ad = abs(denom)
+                            if 1e-250 < ad < 1e250:
+                                lin_expo = (0.5 * sig2_s * z + lin_coef) * z
+                                re_exp = lin_expo.real - m_log(ad)
+                                if re_exp < -700.0:
+                                    return 0.0, 0.0, re_exp
+                                if -650.0 < lin_expo.real < 650.0:
+                                    fz = c_exp(lin_expo) / denom
+                                    dz_over_i = complex(dt_dth, -du_dth)
+                                    pdf_v = (fz * dz_over_i).real if want_pdf else 0.0
+                                    if want_tail:
+                                        tail_v = (fz * dz_over_i / complex(c + u, t)).real
+                                        if is_cdf:
+                                            tail_v = -tail_v
+                                    else:
+                                        tail_v = 0.0
+                                    return tail_v, pdf_v, re_exp
+                if is_central:
+                    if use_inv_z_factor:
+                        inv_z = 1.0 / z
+                        if all_same_a and n_terms >= 3:
+                            s_log = a0 * _sum(_map(c_log, _map(_sub, rs_t, _rep(inv_z))), 0j)
+                        elif n_terms >= 4:
+                            s_log = _sum(
+                                _map(_mul, as_, _map(c_log, _map(_sub, rs_t, _rep(inv_z)))),
+                                0j,
+                            )
+                        else:
+                            s_log = 0j
+                            for r_i, a in terms_c:
+                                s_log += a * c_log(r_i - inv_z)
+                        expo = (0.5 * sig2_s * z + lin_coef) * z - total_a * c_log(-z) - s_log
                     else:
-                        u = sgn_u * u0
-                        up = sgn_u * u0p
-                        z = 0.0
-                        inv_f = 1.0
+                        if all_same_a and n_terms >= 3:
+                            s_log = a0 * _sum(
+                                _map(c_log, _map(_sub, _rep(1.0), _map(_mul, rs_t, _rep(z)))),
+                                0j,
+                            )
+                        elif n_terms >= 4:
+                            s_log = _sum(
+                                _map(
+                                    _mul,
+                                    as_,
+                                    _map(c_log, _map(_sub, _rep(1.0), _map(_mul, rs_t, _rep(z)))),
+                                ),
+                                0j,
+                            )
+                        else:
+                            s_log = 0j
+                            for r_i, a in terms_c:
+                                s_log += a * c_log(1.0 - r_i * z)
+                        expo = (0.5 * sig2_s * z + lin_coef) * z - s_log
+                else:
+                    expo = (0.5 * sig2_s * z + lin_coef) * z
+                    for r_i, a, bd in terms_nc:
+                        w_c = 1.0 - r_i * z
+                        expo -= a * c_log(w_c)
+                        if bd != 0.0:
+                            expo += bd * (1.0 / w_c - 1.0)
+                re_exp = expo.real
+                if re_exp < -700.0:
+                    return 0.0, 0.0, re_exp
+                fz = c_exp(expo)
+            else:
+                re_exp = 0.5 * sig2_s * (u * u - t * t) + u * lin_coef
+                im_exp = sig2_s * u * t + t * lin_coef
+                if is_central:
+                    for r_i, a in terms_c:
+                        q = 1.0 - r_i * u
+                        dt = r_i * t
+                        re_exp += -a * m_log(m_hypot(q, dt))
+                        im_exp += a * m_atan2(dt, q)
+                else:
+                    for r_i, a, bd in terms_nc:
+                        q = 1.0 - r_i * u
+                        dt = r_i * t
+                        hh = m_hypot(q, dt)
+                        inv_h = 1.0 / hh
+                        re_exp += -a * m_log(hh)
+                        im_exp += a * m_atan2(dt, q)
+                        if bd != 0.0:
+                            re_exp += bd * ((q * inv_h) * inv_h - 1.0)
+                            im_exp += bd * ((dt * inv_h) * inv_h)
+                if re_exp < -700.0:
+                    return 0.0, 0.0, re_exp
+                fz = m_exp(re_exp) * complex(m_cos(im_exp), m_sin(im_exp))
+
+            dz_over_i = complex(dt_dth, -du_dth)
+            pdf_v = (fz * dz_over_i).real if want_pdf else 0.0
+            if want_tail:
+                tail_v = (fz * dz_over_i / complex(c + u, t)).real
+                if is_cdf:
+                    tail_v = -tail_v
+            else:
+                tail_v = 0.0
+            return tail_v, pdf_v, re_exp
+
+        def eval_x0_asymp(s_in: float, factor_dth: float) -> tuple[float, float, float]:
+            log_t = log_half_b + s_in
+            re_e = 0.0
+            delta_im = 0.0
+            for _, log_abs_r, sgn_r, a, bd in v_terms:
+                lr_t = log_abs_r + log_t
+                if lr_t > 700.0:
+                    re_e += -a * lr_t - bd
+                elif lr_t < -700.0:
+                    re_e += 0.0
+                    delta_im += -a * sgn_r * _HALF_PI
+                else:
+                    q_inv = m_exp(-lr_t)
+                    q2 = q_inv * q_inv
+                    re_e += -a * (lr_t + 0.5 * m_log1p(q2))
+                    delta_im += -a * sgn_r * m_atan(q_inv)
+                    if bd != 0.0:
+                        inv_1pq2 = 1.0 / (1.0 + q2)
+                        re_e += -bd * inv_1pq2
+                        delta_im += bd * sgn_r * q_inv * inv_1pq2
+            eff_re = re_e if mode == "tail" else (re_e + log_t)
+            if eff_re < -700.0:
+                return 0.0, 0.0, eff_re
+            im_e = asymp_im + delta_im
+            ct = m_cos(im_e)
+            st = m_sin(im_e)
+            if want_tail and re_e > -700.0:
+                c_inv = c * m_exp(-log_t) if log_t < 700.0 else 0.0
+                tv = m_exp(re_e) * factor_dth * (c_inv * ct + st) / (1.0 + c_inv * c_inv)
+                if is_cdf:
+                    tv = -tv
+            else:
+                tv = 0.0
+            if want_pdf:
+                re_p = re_e + log_t
+                pv = m_exp(re_p) * factor_dth * ct if re_p > -700.0 else 0.0
+            else:
+                pv = 0.0
+            return tv, pv, eff_re
+
+        def eval_th(th: float) -> tuple[float, float, float]:
+            if use_de_vert:
+                if th > 6.3:
+                    if th > 500.0:
+                        return 0.0, 0.0, -math.inf
+                    s_in = m_sinh(th)
+                    return eval_x0_asymp(s_in, m_cosh(th))
+                s_in = m_sinh(th)
+                c_th = m_cosh(th)
+                if log_half_b + s_in > 230.0:
+                    return eval_x0_asymp(s_in, c_th)
+                t = b_scale * m_sinh(s_in)
+                dt_dth = b_scale * m_cosh(s_in) * c_th
+                tv, pv, re_e = eval_coord(0.0, t, 0.0, dt_dth)
+                eff_re = re_e if mode == "tail" else (re_e + m_log(max(dt_dth / b_scale, 1.0)))
+                return tv, pv, eff_re
+
+            if th > th_safe_max:
+                if is_x0_no_sigma:
+                    return eval_x0_asymp(th, 1.0)
+                return 0.0, 0.0, -math.inf
+
+            e_th = m_exp(th)
+            inv_e = 1.0 / e_th
+            sh = 0.5 * (e_th - inv_e)
+            ch = 0.5 * (e_th + inv_e)
+            if a_coef != 0.0:
+                em1 = e_th - 1.0
+                ch_m1 = 0.5 * em1 * em1 * inv_e
+                u = sgn_u * a_coef * ch_m1
+                du_dth = sgn_u * a_coef * sh
+            else:
+                u = 0.0
+                du_dth = 0.0
+            t = b_scale * sh
+            dt_dth = b_scale * ch
+            tv, pv, re_e = eval_coord(u, t, du_dth, dt_dth)
+            eff_re = re_e if mode == "tail" else (re_e + th)
+            return tv, pv, eff_re
+
+        # Analytic value at theta = 0 (u = 0, t = 0, du_dth = 0, dt_dth = b_scale)
+        if use_sub:
+            f0_tail = 0.0
+            f0_pdf = 0.0
+        else:
+            f0_tail = ((-b_scale / c) if is_cdf else (b_scale / c)) if want_tail else 0.0
+            f0_pdf = b_scale if want_pdf else 0.0
+
+        h0 = (0.22 if a_coef > 0.0 else 0.26) * h_init_scale
+        h = h0
+        s_tail = 0.5 * f0_tail
+        s_pdf = 0.5 * f0_pdf
+        sum_abs_tail = 0.5 * abs(f0_tail)
+        sum_abs_pdf = 0.5 * abs(f0_pdf)
+        cut_re = -42.0
+        max_k_coarse = 4096
+
+        use_exp_rec = not use_de_vert
+        e_h = m_exp(h) if use_exp_rec else 1.0
+        inv_e_h = 1.0 / e_h if use_exp_rec else 1.0
+        e_th = e_h
+        inv_e_th = inv_e_h
+        k_stop = 1
+        coarse_decayed = False
+
+        for k in range(1, max_k_coarse + 1):
+            th = k * h
+            if use_exp_rec and th <= th_safe_max:
+                sh = 0.5 * (e_th - inv_e_th)
+                ch = 0.5 * (e_th + inv_e_th)
+                if a_coef != 0.0:
+                    em1 = e_th - 1.0
+                    u = sgn_u * a_coef * (0.5 * em1 * em1 * inv_e_th)
+                    du_dth = sgn_u * a_coef * sh
                 else:
                     u = 0.0
-                    up = 0.0
-                    z = 0.0
-                    inv_f = 1.0
-
-                si = t
-                use_small = max_r * (abs(u) + si) < 0.02 and (not use_cap or z < 0.05)
-
-                if use_small:
-                    re_exp = 0.5 * sig2_s * (u * u - si * si) + u * delta_kp
-                    im_exp = sig2_s * u * si + si * delta_kp
-                    if is_central:
-                        for r_i, a in terms_c:
-                            du = r_i * u
-                            dt = r_i * si
-                            q = 1.0 - du
-                            v = (-2.0 * du + du * du) + dt * dt
-                            re_exp += -0.5 * a * (log1p_minus_x(v) + du * du + dt * dt)
-                            im_exp += a * (atan_minus_x(dt / q) + dt * du / q)
-                    else:
-                        for r_i, a, bd in terms_nc:
-                            du = r_i * u
-                            dt = r_i * si
-                            q = 1.0 - du
-                            v = (-2.0 * du + du * du) + dt * dt
-                            re_exp += -0.5 * a * (log1p_minus_x(v) + du * du + dt * dt)
-                            im_exp += a * (atan_minus_x(dt / q) + dt * du / q)
-                            if bd != 0.0:
-                                inv_den = bd / (q * q + dt * dt)
-                                du2_m_dt2 = du * du - dt * dt
-                                re_exp += inv_den * (du2_m_dt2 * q - 2.0 * du * dt * dt)
-                                im_exp += inv_den * (2.0 * du * dt * q + du2_m_dt2 * dt)
-                else:
-                    # Direct form avoids catastrophic cancellation at large t
-                    if use_cap:
-                        u_mag_v = abs(u)
-                        re_exp = -0.5 * sig2_s * (si * si + u_mag_v * (2.0 * u_max - u_mag_v))
-                        im_exp = si * lin_coef / (inv_f * (inv_f + z))
-                    else:
-                        re_exp = 0.5 * sig2_s * (u * u - si * si) + u * lin_coef
-                        im_exp = sig2_s * u * si + si * lin_coef
-                    if is_central:
-                        for r_i, a in terms_c:
-                            q = 1.0 - r_i * u
-                            dt = r_i * si
-                            if -1e100 < q < 1e100 and -1e100 < dt < 1e100:
-                                re_exp += -0.5 * a * m_log(q * q + dt * dt)
-                            else:
-                                re_exp += -a * m_log(m_hypot(q, dt))
-                            im_exp += a * m_atan2(dt, q)
-                    else:
-                        for r_i, a, bd in terms_nc:
-                            q = 1.0 - r_i * u
-                            dt = r_i * si
-                            if -1e100 < q < 1e100 and -1e100 < dt < 1e100:
-                                q2_dt2 = q * q + dt * dt
-                                re_exp += -0.5 * a * m_log(q2_dt2)
-                                if bd != 0.0:
-                                    inv_q2 = 1.0 / q2_dt2
-                                    re_exp += bd * (q * inv_q2 - 1.0)
-                                    im_exp += bd * (dt * inv_q2)
-                            else:
-                                hh = m_hypot(q, dt)
-                                inv_h = 1.0 / hh
-                                re_exp += -a * m_log(hh)
-                                if bd != 0.0:
-                                    re_exp += bd * ((q * inv_h) * inv_h - 1.0)
-                                    im_exp += bd * ((dt * inv_h) * inv_h)
-                            im_exp += a * m_atan2(dt, q)
-
-                if re_exp < -700.0:
-                    return 0.0, 0.0, re_exp, im_exp
-
-                amp = m_exp(re_exp)
-                ct = m_cos(im_exp)
-                st = m_sin(im_exp)
-
-                pdf_v = amp * (ct + up * st) if want_pdf else 0.0
-                if want_tail:
-                    sr = c + u
-                    hs = m_hypot(sr, si)
-                    inv_hs = 1.0 / hs
-                    srh = sr * inv_hs
-                    sih = si * inv_hs
-                    a_coef = srh - up * sih
-                    b_coef = sih + up * srh
-                    tail_v = amp * (ct * a_coef + st * b_coef) * inv_hs
-                    if is_cdf:
-                        tail_v = -tail_v
-                else:
-                    tail_v = 0.0
-
-                return tail_v, pdf_v, re_exp, im_exp
-
-        h = 0.5 * inv_sqrt_kpp if is_pdf else min(0.5 * inv_sqrt_kpp, 0.5 * abs(c))
-        if max_r > 0.0:
-            h = min(h, 0.5 / max_r)
-        if lin_coef != 0.0:
-            h = min(h, 1.0 / abs(lin_coef))
-        if use_cap and u_max > 0.0:
-            h = min(h, 0.25 * m_sqrt(2.0 * t0 * u_max / beta))
-        h *= h_scale
-        if not (h > 0.0 and m_isfinite(h)):
-            h = 1e-6
-
-        a_pt = 0.0
-        re_a = 0.0
-        im_a = 0.0
-        b_pt = h
-        tot_tail = 0.0
-        tot_pdf = 0.0
-        sum_abs_tail = 0.0
-        sum_abs_pdf = 0.0
-        used_subpanels = 0
-        switched_to_v = False
-        converged = False
-        cut_re = -42.0
-
-        for step in range(max_steps):
-            if use_log_t_tail and a_pt >= t_switch:
-                switched_to_v = True
-                break
-
-            _, _, re_b, im_b = eval_pt(b_pt)
-
-            if step >= 4:
-                eff_re_a = re_a if mode == "tail" else re_a + m_log(max(a_pt / inv_sqrt_kpp, 1.0))
-                eff_re_b = re_b if mode == "tail" else re_b + m_log(max(b_pt / inv_sqrt_kpp, 1.0))
-                if eff_re_a < cut_re and eff_re_b < cut_re:
-                    converged = True
-                    break
-
-            _, _, re_m, im_m = eval_pt(0.5 * (a_pt + b_pt))
-            dphi = abs(im_m - im_a) + abs(im_b - im_m)
-            re_peak = max(re_a, re_m, re_b)
-            div = div_lo if re_peak < -25.0 else div_hi
-
-            # Shrink panel width instead of capping subpanels and introducing aliasing
-            for _ in range(40):
-                too_osc = (not m_isfinite(dphi)) or dphi > 32.0 * div
-                too_steep = re_a > -42.0 and (re_a - re_b) > 50.0 and (b_pt - a_pt) > h
-                if not (too_osc or too_steep):
-                    break
-                mid_pt = 0.5 * (a_pt + b_pt)
-                if mid_pt <= a_pt:
-                    break
-                b_pt, re_b, im_b = mid_pt, re_m, im_m
-                _, _, re_m, im_m = eval_pt(0.5 * (a_pt + b_pt))
-                dphi = abs(im_m - im_a) + abs(im_b - im_m)
-                re_peak = max(re_a, re_m, re_b)
-                div = div_lo if re_peak < -25.0 else div_hi
-
-            n_sub = max(1, int(m_ceil(dphi / div))) if m_isfinite(dphi) else 64
-            if used_subpanels + n_sub > max_subpanels:
-                break
-            used_subpanels += n_sub
-
-            sub_w = (b_pt - a_pt) / n_sub
-            half_w = 0.5 * sub_w
-            panel_tail = 0.0
-            panel_pdf = 0.0
-
-            if is_both:
-                for j in range(n_sub):
-                    mid = a_pt + (j + 0.5) * sub_w
-                    st_sum = 0.0
-                    sp_sum = 0.0
-                    for gx, gw in gl12:
-                        tv, pv, _, _ = eval_pt(mid + half_w * gx)
-                        st_sum += gw * tv
-                        sp_sum += gw * pv
-                    panel_tail += half_w * st_sum
-                    panel_pdf += half_w * sp_sum
-                tot_tail += panel_tail
-                tot_pdf += panel_pdf
-                sum_abs_tail += abs(panel_tail)
-                sum_abs_pdf += abs(panel_pdf)
-                scale_t = max(abs(tot_tail), pi_base_tail, 1e-300)
-                scale_p = max(abs(tot_pdf), pi_base_pdf, 1e-300)
-                small_panel = (
-                    abs(panel_tail) <= 1e-15 * scale_t and abs(panel_pdf) <= 1e-15 * scale_p
-                )
-            elif is_pdf:
-                for j in range(n_sub):
-                    mid = a_pt + (j + 0.5) * sub_w
-                    sp_sum = 0.0
-                    for gx, gw in gl12:
-                        _, pv, _, _ = eval_pt(mid + half_w * gx)
-                        sp_sum += gw * pv
-                    panel_pdf += half_w * sp_sum
-                tot_pdf += panel_pdf
-                sum_abs_pdf += abs(panel_pdf)
-                scale_t = 1e-300
-                scale_p = max(abs(tot_pdf), pi_base_pdf, 1e-300)
-                small_panel = abs(panel_pdf) <= 1e-15 * scale_p
+                    du_dth = 0.0
+                tv, pv, re_e = eval_coord(u, b_scale * sh, du_dth, b_scale * ch)
+                eff_re = re_e if mode == "tail" else (re_e + th)
+                e_th *= e_h
+                inv_e_th *= inv_e_h
             else:
-                for j in range(n_sub):
-                    mid = a_pt + (j + 0.5) * sub_w
-                    st_sum = 0.0
-                    for gx, gw in gl12:
-                        tv, _, _, _ = eval_pt(mid + half_w * gx)
-                        st_sum += gw * tv
-                    panel_tail += half_w * st_sum
-                tot_tail += panel_tail
-                sum_abs_tail += abs(panel_tail)
-                scale_t = max(abs(tot_tail), pi_base_tail, 1e-300)
-                scale_p = 1e-300
-                small_panel = abs(panel_tail) <= 1e-15 * scale_t
+                tv, pv, eff_re = eval_th(th)
 
-            if not use_sub:
-                rel_scale = 1.0
-                if want_tail and scale_t < 1e-2:
-                    rel_scale = min(rel_scale, scale_t)
-                if want_pdf and scale_p < 1e-2 * inv_sqrt_kpp:
-                    rel_scale = min(rel_scale, scale_p / inv_sqrt_kpp)
-                cut_re = -42.0 if rel_scale >= 1e-2 else max(-120.0, -42.0 + m_log(rel_scale))
+            s_tail += tv
+            s_pdf += pv
+            sum_abs_tail += abs(tv)
+            sum_abs_pdf += abs(pv)
+            k_stop = k
 
-            if step >= 4:
-                eff_re_b = re_b if mode == "tail" else re_b + m_log(max(b_pt / inv_sqrt_kpp, 1.0))
-                if eff_re_b < cut_re and small_panel:
-                    converged = True
+            if k >= 4 and eff_re < cut_re:
+                if not use_sub:
+                    scale_t = max(abs(s_tail * h), pi_base_tail, 1e-300)
+                    scale_p = max(abs(s_pdf * h), pi_base_pdf, 1e-300)
+                    rel_s = 1.0
+                    if want_tail and scale_t < 1e-2:
+                        rel_s = min(rel_s, scale_t)
+                    if want_pdf and scale_p < 1e-2 * inv_sqrt_kpp:
+                        rel_s = min(rel_s, scale_p / inv_sqrt_kpp)
+                    new_cut = -42.0 if rel_s >= 1e-2 else max(-120.0, -42.0 + m_log(rel_s))
+                    if new_cut < cut_re:
+                        cut_re = new_cut
+                        continue
+                if (
+                    not want_tail or abs(tv) <= 1e-16 * max(abs(s_tail), pi_base_tail / h, 1e-300)
+                ) and (not want_pdf or abs(pv) <= 1e-16 * max(abs(s_pdf), pi_base_pdf / h, 1e-300)):
+                    coarse_decayed = True
                     break
-            if (
-                step >= 8
-                and re_b < -30.0
-                and (
-                    (not want_tail or abs(panel_tail) <= 1e-16 * scale_t)
-                    and (not want_pdf or abs(panel_pdf) <= 1e-16 * scale_p)
-                )
-            ):
+
+        prev_tail = base_tail + (s_tail * h) / math.pi
+        prev_pdf = base_pdf + (s_pdf * h) / math.pi
+        val_tail = prev_tail
+        val_pdf = prev_pdf
+        converged = False
+        cur_k_max = k_stop
+
+        for level in range(1, max_levels + 1):
+            h *= 0.5
+            s_add_tail = 0.0
+            s_add_pdf = 0.0
+            add_abs_tail = 0.0
+            add_abs_pdf = 0.0
+            min_odd_stop = 2 * cur_k_max - 1 if coarse_decayed else 9
+            hard_cap = 32768
+
+            if use_exp_rec:
+                e_step = m_exp(2.0 * h)
+                inv_e_step = 1.0 / e_step
+                e_th = m_exp(h)
+                inv_e_th = 1.0 / e_th
+
+            k = 1
+            decayed = False
+            while k <= hard_cap:
+                th = k * h
+                if use_exp_rec and th <= th_safe_max:
+                    sh = 0.5 * (e_th - inv_e_th)
+                    ch = 0.5 * (e_th + inv_e_th)
+                    if a_coef != 0.0:
+                        em1 = e_th - 1.0
+                        u = sgn_u * a_coef * (0.5 * em1 * em1 * inv_e_th)
+                        du_dth = sgn_u * a_coef * sh
+                    else:
+                        u = 0.0
+                        du_dth = 0.0
+                    tv, pv, re_e = eval_coord(u, b_scale * sh, du_dth, b_scale * ch)
+                    eff_re = re_e if mode == "tail" else (re_e + th)
+                    e_th *= e_step
+                    inv_e_th *= inv_e_step
+                else:
+                    tv, pv, eff_re = eval_th(th)
+
+                s_add_tail += tv
+                s_add_pdf += pv
+                add_abs_tail += abs(tv)
+                add_abs_pdf += abs(pv)
+
+                if (
+                    k >= min_odd_stop
+                    and eff_re < cut_re
+                    and (
+                        not want_tail
+                        or abs(tv)
+                        <= 1e-16 * max(abs(s_tail + s_add_tail), pi_base_tail / h, 1e-300)
+                    )
+                    and (
+                        not want_pdf
+                        or abs(pv) <= 1e-16 * max(abs(s_pdf + s_add_pdf), pi_base_pdf / h, 1e-300)
+                    )
+                ):
+                    decayed = True
+                    cur_k_max = max(cur_k_max * 2, k)
+                    break
+                k += 2
+
+            s_tail += s_add_tail
+            s_pdf += s_add_pdf
+            sum_abs_tail += add_abs_tail
+            sum_abs_pdf += add_abs_pdf
+
+            val_tail = base_tail + (s_tail * h) / math.pi
+            val_pdf = base_pdf + (s_pdf * h) / math.pi
+
+            enough_pts = level >= 2 or (coarse_decayed and k_stop >= 6)
+            fp_t = (
+                (32.0 * 2.220446049250313e-16 * (sum_abs_tail * h / math.pi))
+                if (level >= 3 and is_x0_no_sigma)
+                else 0.0
+            )
+            fp_p = (
+                (32.0 * 2.220446049250313e-16 * (sum_abs_pdf * h / math.pi))
+                if (level >= 3 and is_x0_no_sigma)
+                else 0.0
+            )
+            ok_t = not want_tail or (
+                val_tail > 0.0
+                and m_isfinite(val_tail)
+                and abs(val_tail - prev_tail) <= max(rel_tol * abs(val_tail), fp_t)
+            )
+            ok_p = not want_pdf or (
+                val_pdf > 0.0
+                and m_isfinite(val_pdf)
+                and abs(val_pdf - prev_pdf) <= max(rel_tol * abs(val_pdf), fp_p)
+            )
+            if decayed and enough_pts and ok_t and ok_p:
                 converged = True
                 break
 
-            panel_w = b_pt - a_pt
-            a_pt, re_a, im_a = b_pt, re_b, im_b
-            b_pt = a_pt + min(a_pt, 2.0 * panel_w)
+            prev_tail = val_tail
+            prev_pdf = val_pdf
+            if not decayed:
+                break
 
-        # Asymptotic v = log(t) tail continuation for x_s == 0, sig2_s == 0
-        if switched_to_v:
-            v_terms_c = tuple(
-                (abs(r_i), m_log(abs(r_i)), 1.0 if r_i > 0.0 else -1.0, a)
-                for r_i, a in zip(rs, as_)
-            )
-            v_terms_nc = (
-                tuple(
-                    (abs(r_i), m_log(abs(r_i)), 1.0 if r_i > 0.0 else -1.0, a, b / d)
-                    for r_i, a, b, d in zip(rs, as_, bs, ds)
-                )
-                if not is_central
-                else ()
-            )
+        return val_tail, val_pdf, sum_abs_tail * h, sum_abs_pdf * h, converged
 
-            def eval_v(v: float) -> tuple[float, float, float]:
-                inv_t = m_exp(-v) if v < 745.0 else 0.0
-                re_e = 0.0
-                im_e = 0.0
-                if is_central:
-                    for abs_r, log_abs_r, sgn_r, a in v_terms_c:
-                        q_inv = inv_t / abs_r
-                        re_e += -a * (log_abs_r + v + 0.5 * m_log1p(q_inv * q_inv))
-                        im_e += a * sgn_r * (_HALF_PI - m_atan(q_inv))
-                else:
-                    for abs_r, log_abs_r, sgn_r, a, bd in v_terms_nc:
-                        q_inv = inv_t / abs_r
-                        q2 = q_inv * q_inv
-                        re_e += -a * (log_abs_r + v + 0.5 * m_log1p(q2))
-                        im_e += a * sgn_r * (_HALF_PI - m_atan(q_inv))
-                        if bd != 0.0:
-                            inv_1pq2 = 1.0 / (1.0 + q2)
-                            re_e += -bd * inv_1pq2
-                            im_e += bd * sgn_r * q_inv * inv_1pq2
-
-                eff = re_e if mode == "tail" else re_e + v
-                if eff < -700.0:
-                    return 0.0, 0.0, eff
-
-                ct = m_cos(im_e)
-                st = m_sin(im_e)
-                if want_tail:
-                    if re_e < -700.0:
-                        tv = 0.0
-                    else:
-                        c_inv = c * inv_t
-                        tv = m_exp(re_e) * (c_inv * ct + st) / (1.0 + c_inv * c_inv)
-                        if is_cdf:
-                            tv = -tv
-                else:
-                    tv = 0.0
-                if want_pdf:
-                    re_p = re_e + v
-                    pv = m_exp(re_p) * ct if re_p > -700.0 else 0.0
-                else:
-                    pv = 0.0
-                return tv, pv, eff
-
-            decay_rate = p.total_a if mode == "tail" else (p.total_a - 1.0)
-            if decay_rate > 0.0:
-                v_a = m_log(a_pt)
-                max_dv = 4.0 / decay_rate
-                dv = min(LN2, max_dv)
-                for _ in range(1000):
-                    v_b = v_a + dv
-                    half_dv = 0.5 * dv
-                    mid_v = v_a + half_dv
-                    panel_tail = 0.0
-                    panel_pdf = 0.0
-                    if is_both:
-                        for gx, gw in gl12:
-                            tv, pv, _ = eval_v(mid_v + half_dv * gx)
-                            panel_tail += gw * tv
-                            panel_pdf += gw * pv
-                        panel_tail *= half_dv
-                        panel_pdf *= half_dv
-                        tot_tail += panel_tail
-                        tot_pdf += panel_pdf
-                        sum_abs_tail += abs(panel_tail)
-                        sum_abs_pdf += abs(panel_pdf)
-                        small_v = abs(panel_tail) <= 1e-15 * max(abs(tot_tail), 1e-300) and abs(
-                            panel_pdf
-                        ) <= 1e-15 * max(abs(tot_pdf), 1e-300)
-                    elif is_pdf:
-                        for gx, gw in gl12:
-                            _, pv, _ = eval_v(mid_v + half_dv * gx)
-                            panel_pdf += gw * pv
-                        panel_pdf *= half_dv
-                        tot_pdf += panel_pdf
-                        sum_abs_pdf += abs(panel_pdf)
-                        small_v = abs(panel_pdf) <= 1e-15 * max(abs(tot_pdf), 1e-300)
-                    else:
-                        for gx, gw in gl12:
-                            tv, _, _ = eval_v(mid_v + half_dv * gx)
-                            panel_tail += gw * tv
-                        panel_tail *= half_dv
-                        tot_tail += panel_tail
-                        sum_abs_tail += abs(panel_tail)
-                        small_v = abs(panel_tail) <= 1e-15 * max(abs(tot_tail), 1e-300)
-
-                    _, _, eff_b = eval_v(v_b)
-                    if eff_b < -42.0 and small_v:
-                        converged = True
-                        break
-                    v_a = v_b
-                    dv = min(dv * 2.0, max_dv)
-
-        val_tail = base_tail + tot_tail / math.pi
-        val_pdf = base_pdf + tot_pdf / math.pi
-        return val_tail, val_pdf, sum_abs_tail, sum_abs_pdf, converged
-
-    b0, su0, t0_0, umax0 = contour_params(default_beta)
-    use_sub0 = should_subtract(b0, su0, t0_0, umax0)
+    use_sub0 = should_subtract(default_beta)
     val_tail, val_pdf, sum_abs_tail, sum_abs_pdf, converged = run_pass(
-        default_beta, use_sub0, 3.5, 6.0, 1.0, 512, 8192
+        default_beta, use_sub0, 1.0, pass_tol, 8
     )
 
     def pass_ok(vt: float, vp: float, sat: float, sap: float, conv: bool, sub_flag: bool) -> bool:
@@ -1022,17 +1535,20 @@ def helstrom_core(
         return True
 
     if not pass_ok(val_tail, val_pdf, sum_abs_tail, sum_abs_pdf, converged, use_sub0):
-        # Retry with baseline subtraction or refined step and contour parameters
-        retries: list[tuple[float, bool]] = []
-        if not use_sub0 and not use_log_t_tail and len(rs) > 0:
-            retries.append((default_beta, True))
-        retries.append((default_beta, use_sub0))
-        if default_beta != 0.5 and not use_log_t_tail and lin_coef != 0.0:
-            retries.append((0.5, use_sub0))
-            if not use_sub0 and len(rs) > 0:
-                retries.append((0.5, True))
-        for r_beta, r_sub in retries:
-            vt, vp, sat, sap, conv = run_pass(r_beta, r_sub, 2.0, 3.5, 0.5, 1024, 32768)
+        retries: list[tuple[float, bool, float]] = []
+        if not use_sub0 and not is_x0_no_sigma and n_terms > 0:
+            retries.append((default_beta, True, 0.75))
+        retries.append((default_beta, use_sub0, 0.5))
+        if default_beta != 0.4 and not is_x0_no_sigma and lin_coef != 0.0:
+            retries.append((0.4, use_sub0, 0.75))
+            if not use_sub0 and n_terms > 0:
+                retries.append((0.4, True, 0.75))
+        if default_beta != 0.0:
+            retries.append((0.0, use_sub0, 0.75))
+            if not use_sub0 and n_terms > 0:
+                retries.append((0.0, True, 0.75))
+        for r_beta, r_sub, r_hscale in retries:
+            vt, vp, sat, sap, conv = run_pass(r_beta, r_sub, r_hscale, 1e-10, 10)
             if pass_ok(vt, vp, sat, sap, conv, r_sub):
                 val_tail, val_pdf, converged = vt, vp, conv
                 break
