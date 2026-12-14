@@ -1,0 +1,77 @@
+"""Exact signed weighted gamma and chi-squared sums via Helstrom contour integration."""
+
+from __future__ import annotations
+
+from helstrom.behrens_fisher import (
+    WelchTestResult,
+    behrens_fisher_crit,
+    behrens_fisher_logsf,
+    behrens_fisher_sf,
+    behrens_fisher_unconditional_pvalue,
+    student_t_sf,
+    welch_approx_pvalue,
+    welch_satterthwaite_df,
+    welch_t_test,
+)
+from helstrom.gamma_sum import (
+    GammaSum,
+    chi2_sum_cdf,
+    chi2_sum_isf,
+    chi2_sum_logcdf,
+    chi2_sum_logisf,
+    chi2_sum_logpdf,
+    chi2_sum_logppf,
+    chi2_sum_logsf,
+    chi2_sum_pdf,
+    chi2_sum_ppf,
+    chi2_sum_sf,
+    gamma_sum_cdf,
+    gamma_sum_isf,
+    gamma_sum_logcdf,
+    gamma_sum_logisf,
+    gamma_sum_logpdf,
+    gamma_sum_logppf,
+    gamma_sum_logsf,
+    gamma_sum_pdf,
+    gamma_sum_ppf,
+    gamma_sum_sf,
+)
+from helstrom.rate_ci import RateCIResult, standardized_rate_ci
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "GammaSum",
+    "RateCIResult",
+    "WelchTestResult",
+    "__version__",
+    "behrens_fisher_crit",
+    "behrens_fisher_logsf",
+    "behrens_fisher_sf",
+    "behrens_fisher_unconditional_pvalue",
+    "chi2_sum_cdf",
+    "chi2_sum_isf",
+    "chi2_sum_logcdf",
+    "chi2_sum_logisf",
+    "chi2_sum_logpdf",
+    "chi2_sum_logppf",
+    "chi2_sum_logsf",
+    "chi2_sum_pdf",
+    "chi2_sum_ppf",
+    "chi2_sum_sf",
+    "gamma_sum_cdf",
+    "gamma_sum_isf",
+    "gamma_sum_logcdf",
+    "gamma_sum_logisf",
+    "gamma_sum_logpdf",
+    "gamma_sum_logppf",
+    "gamma_sum_logsf",
+    "gamma_sum_pdf",
+    "gamma_sum_ppf",
+    "gamma_sum_sf",
+    "standardized_rate_ci",
+    "student_t_sf",
+    "welch_approx_pvalue",
+    "welch_satterthwaite_df",
+    "welch_t_test",
+]

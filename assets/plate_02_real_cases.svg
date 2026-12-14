@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540" role="img" aria-label="Welch fires 12.6% false alarms when asked for 5%.">
+  <defs>
+    <style>
+      .kicker { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; fill: #b53e13; }
+      .title { font-family: 'Archivo', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; font-size: 24px; font-weight: 800; letter-spacing: -0.025em; fill: #191919; }
+      .subtitle { font-family: 'Archivo', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; font-size: 13px; font-weight: 400; fill: #4f4e48; }
+      .panel-head { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: #191919; }
+      .axis-label { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 10px; fill: #4f4e48; }
+      .tick { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 9.5px; fill: #6a6860; }
+      .legend { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 10px; fill: #191919; }
+      .callout { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 10px; font-weight: 700; fill: #b53e13; }
+      .callout-ink { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 10px; font-weight: 700; fill: #191919; }
+      .foot { font-family: 'Sometype Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 9.5px; fill: #6a6860; }
+    </style>
+  </defs>
+
+  <!-- Mat background -->
+  <rect x="0" y="0" width="1000" height="540" fill="#e6e4db"/>
+  <!-- Architectural sheet -->
+  <rect x="16" y="16" width="968" height="508" fill="#f3f2ed" stroke="#191919" stroke-width="1.5"/>
+  <!-- Top 3px datum bar -->
+  <rect x="16" y="16" width="968" height="3" fill="#191919"/>
+  <rect x="16" y="16" width="140" height="3" fill="#c94a1c"/>
+
+  <!-- Header -->
+  <text x="40" y="46" class="kicker">PLATE 02  //  REAL CASE VALIDATION</text>
+  <text x="40" y="76" class="title">Welch fires 12.6% false alarms when asked for 5%.</text>
+  <text x="40" y="96" class="subtitle">Null simulations with identical group means prove helstrom matches exact empirical tail probabilities while Welch drifts.</text>
+  <line x1="40" y1="110" x2="960" y2="110" stroke="#ada99d" stroke-width="1"/>
+
+  <text x="56" y="138" class="panel-head">A  //  PILOT n₁=3 vs CONTROL n₂=50: EXACT p VALUE vs 2M RUNS</text>
+  <rect x="56" y="152" width="510" height="286" fill="#faf9f5" stroke="#191919" stroke-width="1.5"/>
+  <line x1="56" y1="171.1" x2="566" y2="171.1" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="174.6" text-anchor="end" class="tick">10⁻¹</text>
+  <line x1="56" y1="209.2" x2="566" y2="209.2" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="212.7" text-anchor="end" class="tick">10⁻²</text>
+  <line x1="56" y1="247.3" x2="566" y2="247.3" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="250.8" text-anchor="end" class="tick">10⁻³</text>
+  <line x1="56" y1="285.5" x2="566" y2="285.5" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="289.0" text-anchor="end" class="tick">10⁻⁴</text>
+  <line x1="56" y1="323.6" x2="566" y2="323.6" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="327.1" text-anchor="end" class="tick">10⁻⁵</text>
+  <line x1="56" y1="361.7" x2="566" y2="361.7" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="365.2" text-anchor="end" class="tick">10⁻⁶</text>
+  <line x1="56" y1="399.9" x2="566" y2="399.9" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="403.4" text-anchor="end" class="tick">10⁻⁷</text>
+  <line x1="56" y1="438.0" x2="566" y2="438.0" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="49" y="441.5" text-anchor="end" class="tick">10⁻⁸</text>
+  <line x1="56.0" y1="152" x2="56.0" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="56.0" y="454" text-anchor="middle" class="tick">t=2</text>
+  <line x1="138.3" y1="152" x2="138.3" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="138.3" y="454" text-anchor="middle" class="tick">t=3</text>
+  <line x1="220.5" y1="152" x2="220.5" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="220.5" y="454" text-anchor="middle" class="tick">t=4</text>
+  <line x1="302.8" y1="152" x2="302.8" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="302.8" y="454" text-anchor="middle" class="tick">t=5</text>
+  <line x1="385.0" y1="152" x2="385.0" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="385.0" y="454" text-anchor="middle" class="tick">t=6</text>
+  <line x1="467.3" y1="152" x2="467.3" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="467.3" y="454" text-anchor="middle" class="tick">t=7</text>
+  <line x1="549.5" y1="152" x2="549.5" y2="438" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="549.5" y="454" text-anchor="middle" class="tick">t=8</text>
+  <text x="311.0" y="472" text-anchor="middle" class="axis-label">OBSERVED TEST STATISTIC |t|</text>
+  <polyline fill="none" stroke="#4f4e48" stroke-width="1.75" stroke-dasharray="5 3" points="56.0,174.4 97.1,187.1 138.3,199.6 179.4,211.7 220.5,223.2 261.6,234.2 302.8,244.5 343.9,254.2 385.0,263.4 467.3,280.3 549.5,295.5"/>
+  <polyline fill="none" stroke="#c94a1c" stroke-width="2.5" points="56.0,176.4 97.1,191.6 138.3,207.9 179.4,225.3 220.5,243.7 261.6,263.0 302.8,283.0 343.9,303.7 385.0,324.9 467.3,368.6 549.5,413.3"/>
+  <circle cx="56.0" cy="176.4" r="4.2" fill="#faf9f5" stroke="#191919" stroke-width="1.75"/>
+  <circle cx="138.3" cy="207.8" r="4.2" fill="#faf9f5" stroke="#191919" stroke-width="1.75"/>
+  <circle cx="220.5" cy="243.6" r="4.2" fill="#faf9f5" stroke="#191919" stroke-width="1.75"/>
+  <circle cx="302.8" cy="284.0" r="4.2" fill="#faf9f5" stroke="#191919" stroke-width="1.75"/>
+  <circle cx="385.0" cy="322.0" r="4.2" fill="#faf9f5" stroke="#191919" stroke-width="1.75"/>
+  <line x1="549.5" y1="295.5" x2="549.5" y2="413.3" stroke="#191919" stroke-width="1.25" stroke-dasharray="3 2"/>
+  <rect x="431.5" y="341.4" width="110" height="24" fill="#f4e6df" stroke="#c94a1c" stroke-width="1"/>
+  <text x="486.5" y="356.9" text-anchor="middle" class="callout">1,231× OFF</text>
+  <rect x="66" y="370" width="212" height="58" fill="#f3f2ed" stroke="#191919" stroke-width="1"/>
+  <line x1="74" y1="386" x2="98" y2="386" stroke="#c94a1c" stroke-width="2.5"/>
+  <text x="105" y="389.5" class="legend">helstrom exact (0.3 ms)</text>
+  <circle cx="86" cy="402" r="3.8" fill="#faf9f5" stroke="#191919" stroke-width="1.75"/>
+  <text x="105" y="405.5" class="legend">2,000,000 null simulations</text>
+  <line x1="74" y1="418" x2="98" y2="418" stroke="#4f4e48" stroke-width="1.75" stroke-dasharray="5 3"/>
+  <text x="105" y="421.5" class="legend">Welch approximation</text>
+  <text x="612" y="138" class="panel-head">B  //  ACTUAL FALSE ALARMS AT 5% TARGET (500K RUNS)</text>
+  <rect x="612" y="152" width="348" height="286" fill="#faf9f5" stroke="#191919" stroke-width="1.5"/>
+  <line x1="612" y1="438.0" x2="960" y2="438.0" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="605" y="441.5" text-anchor="end" class="tick">0%</text>
+  <line x1="612" y1="350.7" x2="960" y2="350.7" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="605" y="354.2" text-anchor="end" class="tick">5%</text>
+  <line x1="612" y1="263.3" x2="960" y2="263.3" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="605" y="266.8" text-anchor="end" class="tick">10%</text>
+  <line x1="612" y1="176.0" x2="960" y2="176.0" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="605" y="179.5" text-anchor="end" class="tick">15%</text>
+  <rect x="613" y="350.7" width="346" height="86.3" fill="#f4e6df" opacity="0.55"/>
+  <line x1="612" y1="350.7" x2="960" y2="350.7" stroke="#c94a1c" stroke-width="1.75" stroke-dasharray="4 2"/>
+  <text x="952" y="365.7" text-anchor="end" class="callout">PROMISED 5.0% LIMIT</text>
+  <rect x="646" y="218.3" width="66" height="219.7" fill="#191919"/>
+  <text x="679.0" y="210.3" text-anchor="middle" class="callout-ink">12.58%</text>
+  <text x="679.0" y="454" text-anchor="middle" class="tick">SciPy Welch</text>
+  <rect x="754" y="350.7" width="66" height="87.3" fill="#eae8e0" stroke="#c94a1c" stroke-width="1.75"/>
+  <text x="787.0" y="342.7" text-anchor="middle" class="callout">≤ 5.00%</text>
+  <text x="787.0" y="454" text-anchor="middle" class="tick">helstrom max</text>
+  <rect x="860" y="433.6" width="66" height="4.4" fill="#c94a1c"/>
+  <text x="893.0" y="425.6" text-anchor="middle" class="callout">0.05%</text>
+  <text x="893.0" y="454" text-anchor="middle" class="tick">helstrom obs</text>
+  <text x="786.0" y="472" text-anchor="middle" class="axis-label">PILOT n₁=2 vs CONTROL n₂=50 (r=0.95)</text>
+
+  <!-- Footer datum -->
+  <line x1="40" y1="494" x2="960" y2="494" stroke="#d4d1c7" stroke-width="1"/>
+  <text x="40" y="511" class="foot">HELSTROM v0.1.0  //  PURE PYTHON STDLIB  //  VERIFIED AGAINST 50 DIGIT MPMATH</text>
+  <text x="960" y="511" text-anchor="end" class="foot">REPRODUCE: PYTHONPATH=benchmarks uv run python benchmarks/generate_plates.py</text>
+</svg>
