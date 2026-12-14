@@ -1,9 +1,7 @@
 name: Publish to PyPI
 
-# Note: "helstrom" is currently occupied on PyPI by an unrelated package.
-# Before tagging a PyPI release, set [project].name in pyproject.toml to an
-# available distribution name (for example "pyhelstrom") and register this
-# workflow as a Trusted Publisher on PyPI (environment: pypi).
+# Publishes pyhelstrom to PyPI via Trusted Publishing (OIDC) on v* tags.
+# Register owner H0rowitz, repo helstrom, workflow publish.yml, environment pypi on PyPI.
 
 on:
   push:

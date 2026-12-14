@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "helstrom"
+name = "pyhelstrom"
 version = "0.2.0"
 description = "Numerical tails for signed weighted gamma and chi squared sums via Helstrom saddlepoint contour integration"
 readme = "README.md"
