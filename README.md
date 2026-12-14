@@ -19,6 +19,19 @@ print(dist.logsf(288))     # Natural logarithm of the probability
 
 Python 3.11 or newer is required. See the [API changes](CHANGELOG.md) if you used the original statistics helpers.
 
+## Why Helstrom instead of existing libraries
+
+Existing packages each solve part of the problem, and each forces a compromise:
+
+| Library | Pure Python (no C++ / Boost / R) | Negative weights and Gaussian noise | Resolves observed tails below `10⁻¹⁴` | Quantiles and `logsf` below `10⁻³⁰⁸` |
+| --- | :---: | :---: | :---: | :---: |
+| **helstrom** | **Yes** | **Yes** | **Yes (`≤ 3.9 × 10⁻¹⁴` err)** | **Yes** |
+| [PascalX](https://github.com/BergmannLab/PascalX) (Ruben 100d) | No (C++17 and Boost) | No (positive weights only) | Yes (`10⁻¹⁷` err, 2× to 10× slower on deep tails) | No |
+| [chi2comb](https://github.com/limix/chi2comb) / [CompQuadForm](https://cran.r-project.org/package=CompQuadForm) (Davies) | No (C or R and Fortran) | Yes | No (returns zero below tolerance) | No |
+| [momentchi2](https://pypi.org/project/momentchi2/) (HBE / LPB4) | Yes (NumPy and SciPy) | No (positive weights only) | No (50%+ error or zero) | No |
+
+If you only need ordinary probabilities above `10⁻⁸` and already have a C or Fortran toolchain, compiled Davies is up to 50× faster. If you need 17 decimal digits on positive weights and can compile Boost, PascalX Ruben 100d gives two to three extra digits. Helstrom covers the square none of them fill: one dependency free Python package that handles mixed signs, Gaussian noise, deep tails, and quantiles without compiling native code.
+
 ## Can measurement noise explain the scatter?
 
 Astronomers measured the radial velocity of [K2-131](https://publications.lib.chalmers.se/records/fulltext/253325/local_253325.pdf) with two instruments. Each observation has its own reported uncertainty. We asked how often independent Gaussian errors of those sizes would produce at least as much scatter as the measurements.
