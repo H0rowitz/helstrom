@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Lint and format check
+        run: |
+          uvx ruff check src tests benchmarks examples
+          uvx ruff format --check src tests benchmarks examples
+      - name: Strict type check
+        run: uvx mypy --strict src
+      - name: Zero runtime dependency audit
+        run: |
+          PYTHONPATH=src python - <<'EOF'
+          import ast, pathlib
+          allowed = {"__future__", "math", "dataclasses", "typing", "collections", "helstrom"}
+          for p in sorted(pathlib.Path("src/helstrom").glob("*.py")):
+              tree = ast.parse(p.read_text(encoding="utf-8"))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Import):
+                      for alias in node.names:
+                          top = alias.name.split(".")[0]
+                          assert top in allowed, f"{p}: forbidden import {top}"
+                  elif isinstance(node, ast.ImportFrom) and node.module:
+                      top = node.module.split(".")[0]
+                      assert top in allowed, f"{p}: forbidden import {top}"
+          import helstrom
+          assert helstrom.chi2_sum_sf(288.0, [1.0, 2.5, 4.0, 0.5], [2, 2, 2, 2]) > 0.0
+          EOF
+      - name: Run test suite
+        run: uv run pytest -q
+      - name: Build distribution artifacts
+        run: uv build

@@ -38,7 +38,7 @@ from helstrom.gamma_sum import (
 )
 from helstrom.rate_ci import RateCIResult, standardized_rate_ci
 
-__version__ = "0.2.0.dev0"
+__version__ = "0.2.0"
 
 __all__ = [
     "GammaSum",

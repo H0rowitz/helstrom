@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased, 0.2.0 development
+## 0.2.0 (14 Dec 2026)
 
 ### Breaking changes
 
