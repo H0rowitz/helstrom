@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "helstrom"
-version = "0.1.0"
-description = "Exact signed weighted gamma and chi squared sums via Helstrom saddlepoint contour integration"
+version = "0.2.0.dev0"
+description = "Numerical tails for signed weighted gamma and chi squared sums via Helstrom saddlepoint contour integration"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
@@ -34,6 +34,9 @@ dev = [
     "numpy>=1.26",
     "momentchi2>=0.1",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100

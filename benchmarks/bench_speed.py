@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import math
 import statistics
 import time
 from collections.abc import Callable
 
-from baselines import hbe_sf, imhof_sf, kuonen_sf, lpb4_sf, sw_sf
 from scipy import stats
 
+from benchmarks.baselines import hbe_sf, imhof_sf, kuonen_sf, lpb4_sf, sw_sf
 from helstrom import GammaSum, behrens_fisher_sf, chi2_sum_sf
 
 
-def _median_us(fn: Callable[[], object], reps: int = 200, warmup: int = 10) -> float:
+def _median_us(fn: Callable[[], float], reps: int = 200, warmup: int = 10) -> float:
     for _ in range(warmup):
-        fn()
+        if not 0.0 < fn() <= 1.0:
+            return math.nan
     times: list[float] = []
     for _ in range(reps):
         t0 = time.perf_counter_ns()
@@ -25,7 +27,7 @@ def _median_us(fn: Callable[[], object], reps: int = 200, warmup: int = 10) -> f
 
 def main() -> None:
     print("=" * 78)
-    print("SPEED BENCHMARK (Median microseconds per call)")
+    print("Median microseconds per call. NaN means the calculation failed.")
     print("=" * 78)
 
     # 1. Single chi2(5)
@@ -61,7 +63,7 @@ def main() -> None:
         f"  momentchi2.sw (approx):    {_median_us(lambda: sw_sf(40.0, ws_pos, dfs_pos)):8.1f} us"
     )
     print(
-        f"  imhof_sf (scipy quad):     {_median_us(lambda: imhof_sf(40.0, ws_pos, dfs_pos), reps=30, warmup=2):8.1f} us"
+        f"  local Imhof attempt:     {_median_us(lambda: imhof_sf(40.0, ws_pos, dfs_pos), reps=30, warmup=2):8.1f} us"
     )
 
     # 3. Mixed-sign 4-term sum
@@ -74,11 +76,11 @@ def main() -> None:
     )
     print(f"  helstrom GammaSum.sf:      {_median_us(lambda: g_mix.sf(12.0)):8.1f} us")
     print(
-        f"  imhof_sf (scipy quad):     {_median_us(lambda: imhof_sf(12.0, ws_mix, dfs_mix), reps=30, warmup=2):8.1f} us"
+        f"  local Imhof attempt:     {_median_us(lambda: imhof_sf(12.0, ws_mix, dfs_mix), reps=30, warmup=2):8.1f} us"
     )
 
-    # 4. Behrens-Fisher exact p-value
-    print("\n[4] Behrens-Fisher exact p-value (nu1=2, nu2=20, r=0.5, t=3.5)")
+    # 4. Behrens Fisher known ratio
+    print("\n[4] Behrens Fisher known ratio (nu1=2, nu2=20, r=0.5, t=3.5)")
     print(
         f"  helstrom behrens_fisher_sf:{_median_us(lambda: behrens_fisher_sf(3.5, 2.0, 20.0, 0.5)):8.1f} us"
     )

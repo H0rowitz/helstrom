@@ -1,4 +1,4 @@
-"""Exact signed weighted gamma and chi-squared sums via Helstrom contour integration."""
+"""Numerical tails for signed weighted gamma and chi squared sums via Helstrom contour integration."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from helstrom.gamma_sum import (
 )
 from helstrom.rate_ci import RateCIResult, standardized_rate_ci
 
-__version__ = "0.1.0"
+__version__ = "0.2.0.dev0"
 
 __all__ = [
     "GammaSum",

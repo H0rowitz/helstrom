@@ -1,0 +1,6 @@
+PlantGrowth treatment 1 vs control   Welch 0.2503825086   SciPy 0.2503825086
+PlantGrowth treatment 2 vs control   Welch 0.0478992556   SciPy 0.0478992556
+Alaska fay_feuer per 1000   8.069284 [7.750407, 8.399483]   max relative difference vs SciPy 2.22e-16
+Alaska tiwari per 1000   8.069284 [7.750407, 8.396736]   max relative difference vs SciPy 2.22e-16
+Florida fay_feuer per 1000   7.734186 [7.695945, 7.772595]   max relative difference vs SciPy 2.22e-16
+Florida tiwari per 1000   7.734186 [7.695945, 7.772582]   max relative difference vs SciPy 1.11e-16

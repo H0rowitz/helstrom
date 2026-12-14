@@ -1,4 +1,4 @@
-"""Application benchmarks: Behrens-Fisher vs Welch-Satterthwaite and exact Fay-Feuer Rate CIs."""
+"""Application benchmarks: Behrens Fisher vs Welch Satterthwaite and standardized rate CIs."""
 
 from __future__ import annotations
 
@@ -10,12 +10,15 @@ from helstrom import (
     welch_approx_pvalue,
     welch_t_test,
 )
+from helstrom.rate_ci import experimental_weighted_gamma_rate_ci
 
 
 def main() -> None:
-    print("=" * 94)
-    print("APPLICATION 1: EXACT BEHRENS-FISHER vs WELCH-SATTERTHWAITE")
-    print("=" * 94)
+    print("=" * 96)
+    print(
+        "APPLICATION 1: BEHRENS FISHER (KNOWN VARIANCE SHARE & WORST CASE) vs WELCH SATTERTHWAITE"
+    )
+    print("=" * 96)
     scenarios = [
         ("Small n1=2, n2=50, r=0.5, t=2.5", 1.0, 49.0, 0.5, 2.5),
         ("Extreme tail: n1=2, n2=50, r=0.5, t=6.0", 1.0, 49.0, 0.5, 6.0),
@@ -24,55 +27,89 @@ def main() -> None:
         ("Balanced small: n1=4, n2=4, r=0.5, t=4.0", 3.0, 3.0, 0.5, 4.0),
     ]
     print(
-        f"{'Scenario':<41} | {'p_welch':>10} | {'p_cond':>10} | {'p_uncond':>10} | {'welch/cond':>10}"
+        f"{'Scenario':<41} | {'p_welch':>10} | {'p_known_r':>10} | "
+        f"{'p_worst':>10} | {'welch/known':>11}"
     )
-    print("-" * 94)
+    print("=" * 96)
     for label, nu1, nu2, r, t in scenarios:
         pw = welch_approx_pvalue(t, nu1, nu2, r)
-        pc = behrens_fisher_sf(t, nu1, nu2, r)
+        pk = behrens_fisher_sf(t, nu1, nu2, r)
         pu, _ = behrens_fisher_unconditional_pvalue(t, nu1, nu2)
-        ratio = pw / pc if pc > 0 else float("inf")
-        print(f"{label:<41} | {pw:10.3e} | {pc:10.3e} | {pu:10.3e} | {ratio:9.2f}x")
+        ratio = pw / pk if pk > 0 else float("inf")
+        print(f"{label:<41} | {pw:10.3e} | {pk:10.3e} | {pu:10.3e} | {ratio:10.2f}x")
 
-    print("\nCritical values (alpha = 0.01) for nu1=1, nu2=49, r=0.5:")
+    print("\nCritical values (alpha = 0.01) for nu1=1, nu2=49, known true r=0.5:")
     nu_w = 1.0 / (0.25 / 1.0 + 0.25 / 49.0)
     cw = behrens_fisher_crit(0.01, nu_w, 1.0, r=1.0)
-    cc = behrens_fisher_crit(0.01, 1.0, 49.0, r=0.5)
+    ck = behrens_fisher_crit(0.01, 1.0, 49.0, r=0.5)
     cu = behrens_fisher_crit(0.01, 1.0, 49.0, r=None)
-    print(f"  Welch t_{{df={nu_w:.2f}}} crit: {cw:.6f}")
-    print(f"  Conditional exact crit:  {cc:.6f}")
-    print(f"  Unconditional exact:     {cu:.6f}")
+    print(f"  Welch approx t_{{df={nu_w:.2f}}} crit:    {cw:.6f}")
+    print(f"  Known true r=0.5 exact crit:  {ck:.6f}")
+    print(f"  Conservative worst case crit: {cu:.6f}")
 
     wt = welch_t_test(mean1=12.4, var1=9.0, n1=3, mean2=8.1, var2=1.2, n2=25, alpha=0.05)
     print(
         f"\nSample welch_t_test (n1=3, n2=25): t={wt.t_stat:.4f}, df_welch={wt.df_welch:.2f}, "
-        f"p_welch={wt.p_welch:.4e}, p_cond={wt.p_conditional_exact:.4e}, p_uncond={wt.p_unconditional_exact:.4e}"
+        f"p_welch={wt.p_welch:.4e}, p_worst_case={wt.p_worst_case:.4e}, "
+        f"crit_welch={wt.crit_welch:.4f}, crit_worst_case={wt.crit_worst_case:.4f}"
+    )
+    print(
+        "Note: plug in evaluation at sample r_hat is omitted because it does not control "
+        "false alarm rate."
     )
 
-    print("\n" + "=" * 94)
-    print("APPLICATION 2: EXACT WEIGHTED-GAMMA STANDARDIZED RATE CI vs SINGLE-GAMMA APPROX")
-    print("=" * 94)
+    print("\n" + "=" * 96)
+    print("APPLICATION 2: PUBLISHED STANDARDIZED RATE CIs vs EXPERIMENTAL WEIGHTED GAMMA")
+    print("=" * 96)
     rate_cases = [
         (
-            "Sparse skewed strata (Fay-Feuer)",
+            "Sparse skewed (Fay Feuer)",
             [2, 1, 0, 4],
             [0.002, 0.015, 0.080, 0.005],
             "fay_feuer",
+            "max_weight",
         ),
-        ("Sparse skewed strata (Tiwari)", [2, 1, 0, 4], [0.002, 0.015, 0.080, 0.005], "tiwari"),
-        ("Zero-count extreme skew", [0, 1, 0, 0], [0.001, 0.004, 0.120, 0.002], "fay_feuer"),
-        ("Equal strata weights (Garwood)", [3, 5, 2, 0], [0.025, 0.025, 0.025, 0.025], "fay_feuer"),
+        (
+            "Sparse skewed (Tiwari)",
+            [2, 1, 0, 4],
+            [0.002, 0.015, 0.080, 0.005],
+            "tiwari",
+            "uniform_mixture",
+        ),
+        (
+            "Zero count skew (Fay Feuer)",
+            [0, 1, 0, 0],
+            [0.001, 0.004, 0.120, 0.002],
+            "fay_feuer",
+            "max_weight",
+        ),
+        (
+            "Equal weights (Garwood)",
+            [3, 5, 2, 0],
+            [0.025, 0.025, 0.025, 0.025],
+            "fay_feuer",
+            "max_weight",
+        ),
     ]
-    print(f"{'Case':<34} | {'est':>7} | {'exact CI':>19} | {'approx CI':>19} | {'hi diff':>8}")
-    print("-" * 94)
-    for label, counts, weights, method in rate_cases:
-        res = standardized_rate_ci(counts, weights, alpha=0.05, method=method)
-        hi_diff = abs(res.upper - res.approx_upper) / res.upper
-        ex_ci = f"[{res.lower:.5f}, {res.upper:.5f}]"
-        ap_ci = f"[{res.approx_lower:.5f}, {res.approx_upper:.5f}]"
+    print(
+        f"{'Case':<29} | {'est':>7} | {'published CI':>19} | "
+        f"{'experimental CI':>19} | {'hi diff':>8}"
+    )
+    print("=" * 96)
+    for label, counts, weights, pub_method, exp_method in rate_cases:
+        pub = standardized_rate_ci(counts, weights, alpha=0.05, method=pub_method)
+        exp = experimental_weighted_gamma_rate_ci(counts, weights, alpha=0.05, method=exp_method)
+        hi_diff = abs(exp.upper - pub.upper) / pub.upper
+        pub_ci = f"[{pub.lower:.5f}, {pub.upper:.5f}]"
+        exp_ci = f"[{exp.lower:.5f}, {exp.upper:.5f}]"
         print(
-            f"{label:<34} | {res.estimate:7.5f} | {ex_ci:>19} | {ap_ci:>19} | {100 * hi_diff:7.3f}%"
+            f"{label:<29} | {pub.estimate:7.5f} | {pub_ci:>19} | "
+            f"{exp_ci:>19} | {100 * hi_diff:7.3f}%"
         )
+    print(
+        "Note: neither published moment matched Gamma intervals nor experimental weighted Gamma "
+        "constructions guarantee 95% coverage for arbitrary unequal weights."
+    )
 
 
 if __name__ == "__main__":

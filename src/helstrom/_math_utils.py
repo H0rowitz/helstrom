@@ -112,6 +112,18 @@ def log1mexp(log_p: float) -> float:
     return math.log(-math.expm1(log_p))
 
 
+def log_erfcx_half(y: float) -> float:
+    """Compute log(0.5 * exp(y^2) * erfc(y)) accurately for y >= 0."""
+    if y <= 5.0:
+        return y * y + math.log(0.5 * math.erfc(y))
+    if math.isinf(y):
+        return -math.inf
+    cf = 0.0
+    for k in range(36, 0, -1):
+        cf = (0.5 * k) / (y + cf)
+    return math.log(0.5 * INV_SQRT_PI / (y + cf))
+
+
 def log_erfc_half(y: float) -> float:
     """Compute log(0.5 * erfc(y)) accurately for all real y."""
     if y <= 20.0:

@@ -1,4 +1,4 @@
-"""Exact Behrens-Fisher distribution, unconditional size, and Welch t-test comparison."""
+"""Behrens Fisher distribution for a known variance share, worst case bounds, and Welch test comparison."""
 
 from __future__ import annotations
 
@@ -13,18 +13,25 @@ _PHI = (math.sqrt(5.0) - 1.0) / 2.0
 
 @dataclass(frozen=True, slots=True)
 class WelchTestResult:
-    """Comparison of Welch-Satterthwaite approximation vs exact conditional & unconditional tests."""
+    """Welch approximation and worst case bounds for independent normal samples.
+
+    The Welch Satterthwaite fields use the sample variance share r_hat to form approximate
+    degrees of freedom and can exceed nominal Type I error in small unbalanced samples.
+    The worst case fields maximize the central Behrens Fisher tail probability over all
+    unknown true variance shares r in [0, 1], guaranteeing false alarm rate at most alpha
+    at the cost of conservatism. Plugging r_hat into the known variance share distribution
+    is intentionally omitted because it is neither conditional nor exact and can inflate
+    false alarm rates well above alpha.
+    """
 
     t_stat: float
     r_hat: float
     df_welch: float
     p_welch: float
-    p_conditional_exact: float
-    p_unconditional_exact: float
+    p_worst_case: float
     r_worst: float
     crit_welch: float
-    crit_conditional_exact: float
-    crit_unconditional_exact: float
+    crit_worst_case: float
 
 
 def _validate_bf_params(
@@ -38,11 +45,11 @@ def _validate_bf_params(
     if math.isnan(tf) or not (
         math.isfinite(nu1f) and math.isfinite(nu2f) and math.isfinite(rf) and math.isfinite(df)
     ):
-        raise ValueError("All Behrens-Fisher parameters must be finite (and t must not be NaN)")
+        raise ValueError("All Behrens Fisher parameters must be finite (and t must not be NaN)")
     if nu1f <= 0.0 or nu2f <= 0.0:
         raise ValueError("Degrees of freedom nu1 and nu2 must be > 0")
     if rf < 0.0 or rf > 1.0:
-        raise ValueError("Variance-ratio parameter r must be in [0, 1]")
+        raise ValueError("Variance share parameter r must be in [0, 1]")
     return tf, nu1f, nu2f, rf, df
 
 
@@ -53,7 +60,12 @@ def behrens_fisher_logsf(
     r: float,
     delta: float = 0.0,
 ) -> float:
-    """Exact log two-sided survival probability log P(|T| > |t| | r, delta)."""
+    """Compute log two sided survival probability log P(|T| > |t| | r, delta) for a known variance share r.
+
+    Here r = (sigma1^2 / n1) / (sigma1^2 / n1 + sigma2^2 / n2) is the true population variance
+    share in [0, 1]. Substituting a sample
+    estimate r_hat does not yield an exact or conditional p value and can inflate Type I error.
+    """
     tf, nu1f, nu2f, rf, df = _validate_bf_params(t, nu1, nu2, r, delta)
     t_abs = abs(tf)
     if t_abs == 0.0:
@@ -61,33 +73,36 @@ def behrens_fisher_logsf(
     if math.isinf(t_abs):
         return -math.inf
 
-    if t_abs > 1e140 and df == 0.0:
-        # Exact leading asymptotic for |T| -> inf:
-        # P(|T| > t | r, 0) ~ t^(-2A) * 2^A * Gamma(A + 0.5) / (sqrt(pi) * Gamma(A + 1) * prod((2*w_i)^a_i))
-        a_tot = 0.0
-        log_prod = 0.0
-        if rf > 0.0:
-            a1 = 0.5 * nu1f
-            a_tot += a1
-            log_prod += a1 * math.log(2.0 * rf / nu1f)
-        if rf < 1.0:
-            a2 = 0.5 * nu2f
-            a_tot += a2
-            log_prod += a2 * math.log(2.0 * (1.0 - rf) / nu2f)
-        return (
-            -2.0 * a_tot * math.log(t_abs)
-            + a_tot * math.log(2.0)
-            + math.lgamma(a_tot + 0.5)
-            - 0.5 * math.log(math.pi)
-            - math.lgamma(a_tot + 1.0)
-            - log_prod
-        )
+    if t_abs < 1e-60:
+        # The excluded central mass is linear in |t| to first order. Evaluate
+        # its slope before squaring the weights would underflow the curvature.
+        anchor = 1e-30
+        slope = behrens_fisher_logsf(anchor, nu1f, nu2f, rf, df) / anchor
+        return slope * t_abs
+
+    if t_abs > 1e60:
+        # In a denominator term of scale L, substituting y = L*x in the
+        # chi squared density isolates L**(-nu/2). Beyond the cap only
+        # exp(-y/(2*L)) still depends on L, indistinguishable from one at
+        # the contributing y. Keep small variance shares at their true scale.
+        log_cap = 100.0
+        log_factor = 0.0
+        lams, dfs, ncs = [1.0], [1.0], [df * df]
+        for share, nu in ((rf, nu1f), (1.0 - rf, nu2f)):
+            if share == 0:
+                continue
+            log_weight = 2 * math.log(t_abs) + math.log(share) - math.log(nu)
+            if log_weight > log_cap:
+                log_factor -= (nu / 2) * (log_weight - log_cap)
+                log_weight = log_cap
+            lams.append(-math.exp(log_weight))
+            dfs.append(nu)
+            ncs.append(0.0)
+        return log_factor + chi2_sum_logsf(0.0, lams, dfs, nc=ncs)
 
     if t_abs > 1.0:
         inv_t = 1.0 / t_abs
         inv_t2 = inv_t * inv_t
-        if inv_t2 < 1e-290:
-            return -math.inf
         lams = [inv_t2]
         dfs = [1.0]
         ncs = [df * df]
@@ -124,7 +139,12 @@ def behrens_fisher_sf(
     r: float,
     delta: float = 0.0,
 ) -> float:
-    """Exact two-sided survival probability P(|T| > |t| | r, delta)."""
+    """Compute two sided survival probability P(|T| > |t| | r, delta) for a known variance share r.
+
+    Here r = (sigma1^2 / n1) / (sigma1^2 / n1 + sigma2^2 / n2) is the true population variance
+    share in [0, 1]. Substituting a sample estimate r_hat does not yield an exact or conditional
+    p value and can inflate Type I error far above nominal alpha.
+    """
     return safe_exp(behrens_fisher_logsf(t, nu1, nu2, r, delta=delta))
 
 
@@ -135,7 +155,16 @@ def behrens_fisher_unconditional_pvalue(
     r_bounds: tuple[float, float] = (0.0, 1.0),
     delta: float = 0.0,
 ) -> tuple[float, float]:
-    """Compute exact supremum (max_pvalue, r_worst) over r in [r_lo, r_hi]."""
+    """Compute conservative central supremum or noncentral numerical search maximum over r in [r_lo, r_hi].
+
+    When delta == 0.0, strict convexity of the central tail probability in r guarantees that
+    the exact supremum on [r_lo, r_hi] occurs at an endpoint (r_lo or r_hi), yielding a valid
+    conservative worst case null p value with Type I error at most alpha over all r in r_bounds.
+
+    When delta != 0.0, convexity does not hold. This function evaluates a 32 point uniform grid
+    and refines local grid maxima and boundary subintervals with golden section search. That
+    noncentral result is a heuristic numerical maximum with no global optimality guarantee.
+    """
     r_lo, r_hi = float(r_bounds[0]), float(r_bounds[1])
     if not (math.isfinite(r_lo) and math.isfinite(r_hi)):
         raise ValueError("r_bounds must be finite")
@@ -150,8 +179,8 @@ def behrens_fisher_unconditional_pvalue(
     if math.isinf(tf):
         return 0.0, r_lo
 
-    # For delta == 0, r -> P(|T| > t | r) is strictly convex on [0, 1] by Jensen's inequality
-    # on v -> erfc(t * sqrt(v / 2)), so the supremum on [r_lo, r_hi] is always at an endpoint.
+    # For delta == 0, erfc(|t| * sqrt(v / 2)) is strictly convex in v > 0, so
+    # P(|T| > |t| | r, 0) is convex in r on [0, 1] and attains its supremum at an endpoint.
     if df == 0.0:
         lp_lo = behrens_fisher_logsf(tf, nu1f, nu2f, r_lo, delta=0.0)
         lp_hi = behrens_fisher_logsf(tf, nu1f, nu2f, r_hi, delta=0.0)
@@ -159,6 +188,8 @@ def behrens_fisher_unconditional_pvalue(
             return safe_exp(lp_hi), r_hi
         return safe_exp(lp_lo), r_lo
 
+    # Noncentral searches refine local peaks between 33 grid points.
+    # No global optimality guarantee is claimed because convexity fails for delta != 0.
     n_grid = 32
     step = (r_hi - r_lo) / n_grid
     grid = [r_lo + j * step for j in range(n_grid + 1)]
@@ -176,9 +207,8 @@ def behrens_fisher_unconditional_pvalue(
     for j in range(1, n_grid):
         if vals[j] >= vals[j - 1] and vals[j] >= vals[j + 1]:
             brackets.append((grid[j - 1], grid[j + 1]))
-    if df != 0.0:
-        brackets.append((grid[0], grid[1]))
-        brackets.append((grid[n_grid - 1], grid[n_grid]))
+    brackets.append((grid[0], grid[1]))
+    brackets.append((grid[n_grid - 1], grid[n_grid]))
 
     for a, b in brackets:
         c = b - _PHI * (b - a)
@@ -215,7 +245,13 @@ def behrens_fisher_crit(
     r: float | None = None,
     r_bounds: tuple[float, float] = (0.0, 1.0),
 ) -> float:
-    """Compute exact conditional (r given) or unconditional (r=None) critical value."""
+    """Compute central two sided critical value for a known variance share r or worst case over r_bounds.
+
+    When r is given, returns the exact central critical value for that known population
+    variance share r. Substituting a sample estimate r_hat does not control Type I error.
+    When r is None, returns the conservative worst case critical value over r in r_bounds,
+    which guarantees false alarm rate at most alpha for every true r in r_bounds.
+    """
     alpha_f = float(alpha)
     if not math.isfinite(alpha_f) or alpha_f <= 0.0 or alpha_f >= 1.0:
         raise ValueError(f"alpha must be in (0, 1) (got {alpha})")
@@ -239,7 +275,7 @@ def behrens_fisher_crit(
             raise ValueError(f"Require 0.0 <= r_lo <= r_hi <= 1.0 (got {r_bounds})")
 
         def log_p_of_t(tv: float) -> float:
-            # For delta == 0, r -> P(|T| > t | r) is strictly convex, so max is at endpoints
+            # For delta == 0, convexity in r puts the maximum at an endpoint of r_bounds.
             if r_lo == r_hi:
                 return behrens_fisher_logsf(tv, nu1f, nu2f, r_lo)
             return max(
@@ -311,7 +347,7 @@ def behrens_fisher_crit(
 
 
 def welch_satterthwaite_df(var1: float, n1: float, var2: float, n2: float) -> float:
-    """Compute Welch-Satterthwaite effective degrees of freedom."""
+    """Compute Welch Satterthwaite effective degrees of freedom."""
     v1, v2 = float(var1), float(var2)
     n1f, n2f = float(n1), float(n2)
     if not (math.isfinite(v1) and math.isfinite(v2) and math.isfinite(n1f) and math.isfinite(n2f)):
@@ -332,7 +368,7 @@ def welch_satterthwaite_df(var1: float, n1: float, var2: float, n2: float) -> fl
 
 
 def student_t_sf(t: float, df: float) -> float:
-    """Exact two-sided Student-t survival probability P(|t_df| > |t|) for any real df > 0."""
+    """Compute two sided Student t survival probability P(|t_df| > |t|) for any real df > 0."""
     tf = float(t)
     dff = float(df)
     if math.isnan(tf) or not math.isfinite(dff):
@@ -340,11 +376,15 @@ def student_t_sf(t: float, df: float) -> float:
     if dff <= 0.0:
         raise ValueError("df must be > 0")
     t_abs = abs(tf)
-    if t_abs == 0.0:
+    if t_abs < 5e-17:
+        # The excluded mass is at most sqrt(2/pi) times |t|.
         return 1.0
     if math.isinf(t_abs):
         return 0.0
-    if t_abs > 1e140:
+    if t_abs > 1e60:
+        if dff >= 10.0:
+            # For df >= 10 and |t| > 1e60, P(|t_df| > |t|) < 1e-590, strictly 0.0 in float64.
+            return 0.0
         a = 0.5 * dff
         log_sf = (
             -dff * math.log(t_abs)
@@ -357,8 +397,6 @@ def student_t_sf(t: float, df: float) -> float:
     if t_abs > 1.0:
         inv_t = 1.0 / t_abs
         inv_t2 = inv_t * inv_t
-        if inv_t2 < 1e-290:
-            return 0.0
         return chi2_sum_sf(0.0, [inv_t2, -1.0 / dff], [1.0, dff])
     t2 = t_abs * t_abs
     if t2 == 0.0:
@@ -367,7 +405,7 @@ def student_t_sf(t: float, df: float) -> float:
 
 
 def welch_approx_pvalue(t: float, nu1: float, nu2: float, r: float) -> float:
-    """Welch-Satterthwaite approximate two-sided p-value given nu1, nu2, and variance ratio r."""
+    """Compute Welch Satterthwaite approximate two sided p value for nu1, nu2, and variance share r."""
     tf, nu1f, nu2f, rf, _ = _validate_bf_params(t, nu1, nu2, r, 0.0)
     nu_w = 1.0 / ((rf * rf) / nu1f + ((1.0 - rf) * (1.0 - rf)) / nu2f)
     return student_t_sf(tf, nu_w)
@@ -382,7 +420,14 @@ def welch_t_test(
     n2: float,
     alpha: float = 0.05,
 ) -> WelchTestResult:
-    """Compare Welch-Satterthwaite approximation against exact conditional & unconditional Behrens-Fisher."""
+    """Compare Welch Satterthwaite approximate test against conservative worst case Behrens Fisher bounds.
+
+    Returns the standard Welch Satterthwaite approximate p value and critical value alongside
+    the conservative worst case p value and critical value maximized over all unknown true
+    variance shares r in [0, 1]. Does not compute a plug in Behrens Fisher p value at r_hat,
+    because substituting the sample variance share is not exact and can yield severe false
+    alarm inflation.
+    """
     m1, m2 = float(mean1), float(mean2)
     v1, v2 = float(var1), float(var2)
     n1f, n2f = float(n1), float(n2)
@@ -401,21 +446,17 @@ def welch_t_test(
     nu2 = n2f - 1.0
 
     p_welch = student_t_sf(t_stat, df_welch)
-    p_cond = behrens_fisher_sf(t_stat, nu1, nu2, r_hat)
-    p_uncond, r_worst = behrens_fisher_unconditional_pvalue(t_stat, nu1, nu2)
+    p_worst_case, r_worst = behrens_fisher_unconditional_pvalue(t_stat, nu1, nu2)
     crit_welch = behrens_fisher_crit(alpha_f, df_welch, 1.0, r=1.0)
-    crit_cond = behrens_fisher_crit(alpha_f, nu1, nu2, r=r_hat)
-    crit_uncond = behrens_fisher_crit(alpha_f, nu1, nu2, r=None)
+    crit_worst_case = behrens_fisher_crit(alpha_f, nu1, nu2, r=None)
 
     return WelchTestResult(
         t_stat=t_stat,
         r_hat=r_hat,
         df_welch=df_welch,
         p_welch=p_welch,
-        p_conditional_exact=p_cond,
-        p_unconditional_exact=p_uncond,
+        p_worst_case=p_worst_case,
         r_worst=r_worst,
         crit_welch=crit_welch,
-        crit_conditional_exact=crit_cond,
-        crit_unconditional_exact=crit_uncond,
+        crit_worst_case=crit_worst_case,
     )

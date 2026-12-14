@@ -1,13 +1,14 @@
-"""Tests for exact Behrens-Fisher distribution, unconditional size, and Welch t-test."""
+"""Tests for Behrens Fisher distribution with known variance share, worst case bounds, and Welch test."""
 
 from __future__ import annotations
 
 import math
 
 import pytest
-from scipy import integrate, stats
+from scipy import integrate, special, stats
 
 from helstrom.behrens_fisher import (
+    WelchTestResult,
     behrens_fisher_crit,
     behrens_fisher_logsf,
     behrens_fisher_sf,
@@ -20,7 +21,7 @@ from helstrom.behrens_fisher import (
 
 
 def _beta_mixture_bf_sf(t: float, nu1: float, nu2: float, r: float, delta: float = 0.0) -> float:
-    """Independent 1D Beta-mixture oracle using scipy.integrate.quad and Student-t / nct."""
+    """Independent 1D Beta mixture oracle using scipy.integrate.quad and Student t / nct."""
     if t == 0.0:
         return 1.0
     a = 0.5 * nu1
@@ -47,21 +48,21 @@ def _beta_mixture_bf_sf(t: float, nu1: float, nu2: float, r: float, delta: float
     [(1.0, 1.0, 3.0), (2.0, 10.0, 2.5), (5.0, 25.0, 4.0), (15.0, 30.0, 6.0)],
 )
 def test_student_t_identities(nu1: float, nu2: float, t: float) -> None:
-    # r = 0.0 -> t_{nu2}
+    # r = 0.0 reduces to Student t with nu2 degrees of freedom.
     p0 = behrens_fisher_sf(t, nu1, nu2, 0.0)
     exp0 = 2.0 * float(stats.t.sf(abs(t), nu2))
     assert abs(p0 - exp0) <= 1e-13 * exp0
 
-    # r = 1.0 -> t_{nu1}
+    # r = 1.0 reduces to Student t with nu1 degrees of freedom.
     p1 = behrens_fisher_sf(t, nu1, nu2, 1.0)
     exp1 = 2.0 * float(stats.t.sf(abs(t), nu1))
     assert abs(p1 - exp1) <= 1e-13 * exp1
 
-    # student_t_sf helper
+    # student_t_sf helper matches scipy Student t survival.
     pst = student_t_sf(t, nu1)
     assert abs(pst - exp1) <= 1e-13 * exp1
 
-    # Equal dfs and r = 0.5 -> t_{2 * nu1}
+    # Equal degrees of freedom and r = 0.5 reduces to Student t with 2 * nu1 degrees of freedom.
     p_eq = behrens_fisher_sf(t, nu1, nu1, 0.5)
     exp_eq = 2.0 * float(stats.t.sf(abs(t), 2.0 * nu1))
     assert abs(p_eq - exp_eq) <= 1e-13 * exp_eq
@@ -106,8 +107,8 @@ def test_unconditional_central_exact_max() -> None:
         assert r_sub in (0.2, 0.8)
 
 
-def test_noncentral_delta_beta_mixture_and_interior_max() -> None:
-    # Check conditional noncentral power against 1D Beta-mixture nct oracle
+def test_noncentral_delta_beta_mixture_and_grid_search() -> None:
+    # Check known variance share noncentral tail against 1D Beta mixture nct oracle.
     for nu1, nu2, r, t, delta in [
         (2.0, 10.0, 0.4, 2.2, 1.5),
         (5.0, 15.0, 0.7, 2.8, 3.0),
@@ -116,7 +117,7 @@ def test_noncentral_delta_beta_mixture_and_interior_max() -> None:
         oracle = _beta_mixture_bf_sf(t, nu1, nu2, r, delta=delta)
         assert abs(got - oracle) <= 1e-10 * oracle
 
-    # Noncentral power can peak in the interior of [0, 1] when df differ or at moderate t
+    # Noncentral numerical search finds at least the endpoints on a smooth case.
     p_max, r_best = behrens_fisher_unconditional_pvalue(2.5, 2.0, 20.0, delta=2.0)
     p0 = behrens_fisher_sf(2.5, 2.0, 20.0, 0.0, delta=2.0)
     p1 = behrens_fisher_sf(2.5, 2.0, 20.0, 1.0, delta=2.0)
@@ -126,20 +127,45 @@ def test_noncentral_delta_beta_mixture_and_interior_max() -> None:
 
 @pytest.mark.parametrize("alpha", [0.1, 0.05, 0.01, 1e-4, 1e-8])
 def test_critical_value_roundtrip(alpha: float) -> None:
-    c_cond = behrens_fisher_crit(alpha, 3.0, 12.0, r=0.4)
-    p_cond = behrens_fisher_sf(c_cond, 3.0, 12.0, 0.4)
-    assert abs(p_cond - alpha) <= 1e-12 * alpha
+    c_known = behrens_fisher_crit(alpha, 3.0, 12.0, r=0.4)
+    p_known = behrens_fisher_sf(c_known, 3.0, 12.0, 0.4)
+    assert abs(p_known - alpha) <= 1e-12 * alpha
 
-    c_uncond = behrens_fisher_crit(alpha, 3.0, 12.0, r=None)
-    p_uncond, _ = behrens_fisher_unconditional_pvalue(c_uncond, 3.0, 12.0)
-    assert abs(p_uncond - alpha) <= 1e-12 * alpha
-    assert c_uncond >= c_cond
+    c_worst = behrens_fisher_crit(alpha, 3.0, 12.0, r=None)
+    p_worst, _ = behrens_fisher_unconditional_pvalue(c_worst, 3.0, 12.0)
+    assert abs(p_worst - alpha) <= 1e-12 * alpha
+    assert c_worst >= c_known
 
 
 def test_welch_t_test_and_validation() -> None:
     res = welch_t_test(mean1=10.5, var1=4.0, n1=4, mean2=8.0, var2=1.0, n2=20, alpha=0.05)
-    assert res.p_unconditional_exact >= res.p_conditional_exact
-    assert res.crit_unconditional_exact >= res.crit_conditional_exact
+    assert isinstance(res, WelchTestResult)
+    assert not hasattr(res, "p_conditional_exact")
+    assert not hasattr(res, "crit_conditional_exact")
+    assert not hasattr(res, "p_unconditional_exact")
+    assert not hasattr(res, "crit_unconditional_exact")
+
+    # Compare Welch output directly against scipy.stats.ttest_ind_from_stats.
+    sp = stats.ttest_ind_from_stats(
+        mean1=10.5,
+        std1=math.sqrt(4.0),
+        nobs1=4,
+        mean2=8.0,
+        std2=math.sqrt(1.0),
+        nobs2=20,
+        equal_var=False,
+    )
+    assert abs(res.t_stat - float(sp.statistic)) <= 1e-14 * abs(float(sp.statistic))
+    assert abs(res.p_welch - float(sp.pvalue)) <= 1e-12 * float(sp.pvalue)
+
+    # Worst case fields match conservative min(nu1, nu2) Student t bounds.
+    exp_p_worst = 2.0 * float(stats.t.sf(abs(res.t_stat), 3.0))
+    exp_crit_worst = float(stats.t.isf(0.025, 3.0))
+    assert abs(res.p_worst_case - exp_p_worst) <= 1e-12 * exp_p_worst
+    assert abs(res.crit_worst_case - exp_crit_worst) <= 1e-12 * exp_crit_worst
+    assert res.p_worst_case >= res.p_welch
+    assert res.crit_worst_case >= res.crit_welch
+
     assert abs(res.df_welch - welch_satterthwaite_df(4.0, 4, 1.0, 20)) < 1e-14
     assert abs(res.p_welch - welch_approx_pvalue(res.t_stat, 3.0, 19.0, res.r_hat)) < 1e-14
     assert abs(behrens_fisher_logsf(0.0, 3.0, 5.0, 0.5)) == 0.0
@@ -155,3 +181,33 @@ def test_welch_t_test_and_validation() -> None:
         behrens_fisher_unconditional_pvalue(2.0, 3.0, 5.0, r_bounds=(0.7, 0.3))
     with pytest.raises(ValueError):
         welch_satterthwaite_df(1.0, 1, 1.0, 5)
+
+
+@pytest.mark.parametrize("threshold", [1e-80, 1e-100, 1e-160, 1e-250])
+def test_small_threshold_preserves_log_probability(threshold: float) -> None:
+    # Equal shares with one degree of freedom per term give a Student t with two degrees.
+    expected = math.log1p(-threshold / math.sqrt(2 + threshold**2))
+    assert math.isclose(behrens_fisher_logsf(threshold, 1, 1, 0.5), expected, rel_tol=1e-12)
+    assert student_t_sf(threshold, 1) == 1
+
+
+@pytest.mark.parametrize("threshold", [1e70, 1e80, 1e110, 1e140])
+def test_large_threshold_preserves_cauchy_tail(threshold: float) -> None:
+    expected = 2 * math.atan(1 / threshold) / math.pi
+    assert math.isclose(student_t_sf(threshold, 1), expected, rel_tol=1e-12)
+    assert math.isclose(behrens_fisher_sf(threshold, 1, 49, 1), expected, rel_tol=1e-12)
+
+
+def test_extreme_threshold_with_negligible_variance_share() -> None:
+    logp = behrens_fisher_logsf(1e141, 50, 2, 1e-300)
+    assert logp == pytest.approx(-2 * math.log(1e141), abs=1e-11)
+    assert behrens_fisher_sf(1e141, 50, 2, 1e-300) <= 1
+
+
+def test_extreme_noncentral_threshold() -> None:
+    # Equal shares and degrees give a noncentral t. Its tail is proportional
+    # to the absolute moment of a shifted normal at the total degrees of freedom.
+    t = 1e150
+    moment = 2**0.1 * special.gamma(0.6) / math.sqrt(math.pi) * special.hyp1f1(-0.1, 0.5, -0.5)
+    expected = math.log(moment * (0.1**0.1) / special.gamma(1.1)) - 0.2 * math.log(t)
+    assert behrens_fisher_logsf(t, 0.1, 0.1, 0.5, delta=1) == pytest.approx(expected, abs=1e-11)

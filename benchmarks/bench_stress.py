@@ -1,4 +1,4 @@
-"""Brutal adversarial accuracy, invariance, and speed stress benchmark for helstrom."""
+"""Synthetic accuracy, invariance, and speed stress benchmark for helstrom."""
 
 from __future__ import annotations
 
@@ -31,13 +31,13 @@ def mp_helstrom_tail(
     side: str = "sf",
     dps: int = 50,
 ) -> mp.mpf:
-    """50-digit mpmath Helstrom saddlepoint contour reference oracle."""
+    """Higher precision cross check using the same saddle selection as the library."""
     with mp.workdps(dps):
-        w_mp = [mp.mpf(str(w)) for w in ws]
-        a_mp = [mp.mpf(str(a)) for a in as_]
-        b_mp = [mp.mpf(str(b)) for b in bs]
-        s2_mp = mp.mpf(str(sigma)) ** 2
-        x_mp = mp.mpf(str(x))
+        w_mp = [mp.mpf(w) for w in ws]
+        a_mp = [mp.mpf(a) for a in as_]
+        b_mp = [mp.mpf(b) for b in bs]
+        s2_mp = mp.mpf(sigma) ** 2
+        x_mp = mp.mpf(x)
 
         # Use float solver just to locate the valid real strip point c
         p = reduce_params(ws, as_, bs, sigma)
@@ -81,7 +81,7 @@ def mp_helstrom_tail(
             expr = mp.exp(z) * ds_dt / (mp.j * s)
             return sign * mp.re(expr)
 
-        # Geometric panels in mpmath for rock-solid convergence
+        # Geometric panels in mpmath for the reference integral
         h = mp.mpf(str(min(0.5, 0.5 * abs(c_f)) / p.scale))
         if h <= 0:
             h = mp.mpf("1e-3")
@@ -90,7 +90,6 @@ def mp_helstrom_tail(
         for _ in range(60):
             cur *= 2
             pts.append(cur)
-            # Check decay
             if abs(integrand(cur)) < mp.mpf("1e-35"):
                 break
         val = mp.quad(integrand, pts)
@@ -108,13 +107,7 @@ def mp_behrens_fisher_sf(t: float, nu1: float, nu2: float, r: float, delta: floa
         if t_m <= 0:
             return mp.mpf("1")
 
-        # Given B ~ Beta(n1/2, n2/2), S = (r/n1)*X1 + ((1-r)/n2)*X2 = G * [(r/n1)*B + ((1-r)/n2)*(1-B)]
-        # where G ~ chi2(n1 + n2) independent of B.
-        # Conditional on B, T / sqrt(c(B)) follows noncentral t with df = n1 + n2, ncp = delta!
-        # Even simpler: conditional on (X1, X2), let V = (r/n1)*X1 + ((1-r)/n2)*X2.
-        # Use exact 1D integral over u in (0, 1) via Beta(n1/2, n2/2) + Student-t / noncentral-t:
-        # For delta == 0: P(|T| > t | B=u) = I_{df / (df + t^2 * c(u))}(df/2, 1/2) where df = n1+n2, c(u) = (r/n1)*u + ((1-r)/n2)*(1-u) -> wait:
-        # Careful: T = Z / sqrt(G * c(u)) = [Z / sqrt(G / df)] / sqrt(df * c(u)) => |T| > t <=> |t_df| > t * sqrt(df * c(u))!
+        # Conditioning on the variance share yields a scaled Student distribution.
         df = n1 + n2
         a1 = n1 / 2
         a2 = n2 / 2
@@ -150,7 +143,7 @@ def run_suite_a_hostile_oracle() -> list[str]:
     cases: list[tuple[str, list[float], list[float], list[float], float, list[float], str]] = [
         # (name, ws, as_, bs, sigma, target_ps, side)
         (
-            "SKAT/GWAS k=20 (w=1/j^2, df=1)",
+            "Synthetic k=20 (w=1/j^2, df=1)",
             [2.0 / (j * j) for j in range(1, 21)],
             [0.5] * 20,
             [0.0] * 20,
@@ -159,7 +152,7 @@ def run_suite_a_hostile_oracle() -> list[str]:
             "sf",
         ),
         (
-            "HSIC/BHEP k=50 (w=1/j, df=1)",
+            "Synthetic k=50 (w=1/j, df=1)",
             [2.0 / j for j in range(1, 51)],
             [0.5] * 50,
             [0.0] * 50,
@@ -357,7 +350,7 @@ def run_suite_b_randomized_invariants(n_trials: int = 200) -> list[str]:
             x_mid = 0.5 * g.mean
         s_err = abs((g.cdf(x_mid) + g.sf(x_mid)) - 1.0)
         max_sum_err = max(max_sum_err, s_err)
-        if s_err > 1e-11:
+        if not s_err <= 1e-11:
             failures.append(f"Trial {trial}: cdf+sf-1 = {s_err:.2e}")
 
         # 2. Scale invariance + permutation + sign flip
@@ -365,13 +358,13 @@ def run_suite_b_randomized_invariants(n_trials: int = 200) -> list[str]:
         g_scaled = GammaSum([w * lam for w in ws], as_, noncentral=bs, sigma=sigma * lam)
         err_sc = abs(g.logsf(x_mid) - g_scaled.logsf(x_mid * lam))
         max_scale_err = max(max_scale_err, err_sc)
-        if err_sc > 1e-10:
+        if not err_sc <= 1e-10:
             failures.append(f"Trial {trial}: scale inv err = {err_sc:.2e}")
 
         g_neg = GammaSum([-w for w in ws], as_, noncentral=bs, sigma=sigma)
         err_neg = abs(g.logsf(x_mid) - g_neg.logcdf(-x_mid))
         max_neg_err = max(max_neg_err, err_neg)
-        if err_neg > 1e-10:
+        if not err_neg <= 1e-10:
             failures.append(f"Trial {trial}: neg symmetry err = {err_neg:.2e}")
 
         # 3. Shape splitting invariance (split term 0 into 0.3 + 0.7)
@@ -381,7 +374,7 @@ def run_suite_b_randomized_invariants(n_trials: int = 200) -> list[str]:
         g_sp = GammaSum(ws_sp, as_sp, noncentral=bs_sp, sigma=sigma)
         err_sp = abs(g.logsf(x_mid) - g_sp.logsf(x_mid))
         max_split_err = max(max_split_err, err_sp)
-        if err_sp > 1e-11:
+        if not err_sp <= 1e-11:
             failures.append(f"Trial {trial}: split inv err = {err_sp:.2e}")
 
         # 4. Quantile round-trips at extreme tails
@@ -413,10 +406,14 @@ def run_suite_b_randomized_invariants(n_trials: int = 200) -> list[str]:
         else:
             fd_pdf = (g.cdf(x_mid + h_fd) - g.cdf(x_mid - h_fd)) / (2.0 * h_fd)
         ana_pdf = g.pdf(x_mid)
-        if ana_pdf > 1e-12 and fd_pdf > 0:
+        if not (math.isfinite(ana_pdf) and math.isfinite(fd_pdf)):
+            failures.append(f"Trial {trial}: nonfinite density")
+        elif max(ana_pdf, fd_pdf) > 1e-12 and min(ana_pdf, fd_pdf) <= 0:
+            failures.append(f"Trial {trial}: inconsistent density sign")
+        elif ana_pdf > 1e-12 and fd_pdf > 0:
             pdf_rel = abs(ana_pdf - fd_pdf) / ana_pdf
             max_pdf_err = max(max_pdf_err, pdf_rel)
-            if pdf_rel > 1e-5:
+            if not pdf_rel <= 1e-5:
                 failures.append(f"Trial {trial}: pdf vs FD rel err = {pdf_rel:.2e}")
 
     print(f"  max |cdf + sf - 1|       : {max_sum_err:.2e}")
@@ -436,7 +433,7 @@ def run_suite_c_behrens_fisher() -> list[str]:
     print("=" * 100)
     failures: list[str] = []
 
-    # 1. Exact conditional p-values & noncentral power vs 50-digit mpmath
+    # The central reference conditions on a Beta variable, the noncentral one uses inversion.
     bf_cases = [
         (1, 1, 0.5, 3.0, 0.0),
         (1, 100, 0.2, 6.0, 0.0),
@@ -452,7 +449,7 @@ def run_suite_c_behrens_fisher() -> list[str]:
         ref = mp_behrens_fisher_sf(t, nu1, nu2, r, delta=delta)
         rel = float(abs(mp.mpf(val) - ref) / ref)
         max_bf_rel = max(max_bf_rel, rel)
-        flag = " <-- FAIL" if rel > 1e-11 else ""
+        flag = " <-- FAIL" if not rel <= 1e-11 else ""
         if flag:
             failures.append(f"BF({nu1},{nu2},r={r},t={t},d={delta}): rel={rel:.2e}")
         print(
@@ -472,10 +469,12 @@ def run_suite_c_behrens_fisher() -> list[str]:
     max_miss = 0.0
     for nu1, nu2, t, delta in uncond_cases:
         p_u, r_star = behrens_fisher_unconditional_pvalue(t, nu1, nu2, delta=delta)
+        if not (0 <= p_u <= 1 and 0 <= r_star <= 1):
+            failures.append(f"Invalid maximum ({p_u}, {r_star})")
         grid_max = max(behrens_fisher_sf(t, nu1, nu2, i / 500.0, delta=delta) for i in range(501))
         miss = max(0.0, (grid_max - p_u) / max(grid_max, 1e-300))
         max_miss = max(max_miss, miss)
-        flag = " <-- MISSED PEAK" if miss > 1e-8 else ""
+        flag = " <-- MISSED PEAK" if not miss <= 1e-8 else ""
         if flag:
             failures.append(
                 f"BF uncond({nu1},{nu2},t={t},d={delta}): missed grid max by {miss:.2e}"
@@ -491,7 +490,7 @@ def run_suite_c_behrens_fisher() -> list[str]:
         p_chk, _ = behrens_fisher_unconditional_pvalue(tc, nu1, nu2)
         err = abs(p_chk - alpha) / alpha
         max_crit_err = max(max_crit_err, err)
-        if err > 1e-9:
+        if not err <= 1e-9:
             failures.append(f"BF crit({alpha},{nu1},{nu2}): rel err={err:.2e}")
     print(f"  max BF oracle rel err : {max_bf_rel:.2e}")
     print(f"  max BF grid peak miss : {max_miss:.2e}")
@@ -514,10 +513,9 @@ def run_suite_d_speed_scaling() -> None:
         times.sort()
         return statistics.median(times), times[int(0.95 * (reps - 1))]
 
-    # Count eval_pt calls by monkeypatching / simple timing across k
     rows = [
         ("k=1  chi2(5) sf (p~1e-2)", lambda: chi2_sum_sf(15.0, [1.0], [5.0])),
-        ("k=1  chi2(5) sf (p~1e-12)", lambda: chi2_sum_sf(63.0, [1.0], [5.0])),
+        ("k=1  chi2(5) sf (x=63)", lambda: chi2_sum_sf(63.0, [1.0], [5.0])),
         ("k=3  Behrens-Fisher sf (2,20)", lambda: behrens_fisher_sf(3.5, 2, 20, 0.5)),
         ("k=3  Behrens-Fisher uncond", lambda: behrens_fisher_unconditional_pvalue(3.5, 2, 20)),
         ("k=3  Behrens-Fisher crit", lambda: behrens_fisher_crit(0.05, 2, 20)),
@@ -530,19 +528,19 @@ def run_suite_d_speed_scaling() -> None:
             lambda: chi2_sum_isf(1e-6, [1.0, 2.5, 4.0, 0.5], [2, 2, 2, 2]),
         ),
         (
-            "k=10 SKAT spectrum sf (p~1e-8)",
+            "k=10 inverse squares sf (x=55)",
             lambda: chi2_sum_sf(55.0, [1.0 / (j * j) for j in range(1, 11)], [1] * 10),
         ),
         (
-            "k=20 SKAT spectrum sf (p~1e-8)",
+            "k=20 inverse squares sf (x=55)",
             lambda: chi2_sum_sf(55.0, [1.0 / (j * j) for j in range(1, 21)], [1] * 20),
         ),
         (
-            "k=50 HSIC spectrum sf (p~1e-6)",
+            "k=50 reciprocal weights sf (x=45)",
             lambda: chi2_sum_sf(45.0, [1.0 / j for j in range(1, 51)], [1] * 50),
         ),
         (
-            "k=100 spectrum sf (p~1e-6)",
+            "k=100 reciprocal weights sf (x=50)",
             lambda: chi2_sum_sf(50.0, [1.0 / j for j in range(1, 101)], [1] * 100),
         ),
         (
@@ -573,3 +571,5 @@ if __name__ == "__main__":
     for f in all_failures[:25]:
         print("  -", f)
     print("=" * 100)
+    if all_failures:
+        raise SystemExit(1)

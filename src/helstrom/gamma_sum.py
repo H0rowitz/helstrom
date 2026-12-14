@@ -19,7 +19,12 @@ from helstrom._math_utils import safe_exp
 
 
 class GammaSum:
-    """Immutable distribution sigma * Z + sum_i w_i * Gamma(a_i, b_i) with cached parameters."""
+    """Weighted sum of independent Gamma terms and independent Gaussian noise.
+
+    Each term has unit scale before weighting. Its shape is increased by an
+    independent Poisson draw with mean noncentral[i], zero by default.
+    sigma is the standard deviation of the additive normal variable.
+    """
 
     __slots__ = ("_reduced",)
     _reduced: ReducedGammaSum
@@ -53,7 +58,7 @@ class GammaSum:
         nc: Sequence[float] | None = None,
         sigma: float = 0.0,
     ) -> GammaSum:
-        """Construct a GammaSum from weighted (noncentral) chi-squared parameters."""
+        """Use degrees of freedom dfs and conventional chi squared noncentralities nc."""
         g_weights = [2.0 * float(w) for w in weights]
         g_shapes = [0.5 * float(df) for df in dfs]
         g_nc = [0.5 * float(d) for d in nc] if nc is not None else None

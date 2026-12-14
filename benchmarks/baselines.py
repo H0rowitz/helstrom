@@ -48,10 +48,13 @@ def imhof_sf(
             return 0.0
         return math.sin(theta) / (u * math.exp(log_rho))
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", integrate.IntegrationWarning)
-        val, _ = integrate.quad(integrand, 0.0, math.inf, epsabs=1e-13, epsrel=1e-13, limit=500)
-    return 0.5 + val / math.pi
+    result = integrate.quad(
+        integrand, 0.0, math.inf, epsabs=1e-13, epsrel=1e-13, limit=500, full_output=True
+    )
+    if len(result) > 3:
+        warnings.warn(result[3], integrate.IntegrationWarning, stacklevel=2)
+        return math.nan
+    return 0.5 + result[0] / math.pi
 
 
 def kuonen_sf(
@@ -127,9 +130,13 @@ def mpmath_ref_logsf(
     *,
     nc: Sequence[float] | None = None,
     sigma: float = 0.0,
-) -> float:
-    """50-digit mpmath exact reference evaluator for log P(Q > x)."""
-    mp.mp.dps = 50
+) -> mp.mpf:
+    """Compute log P(Q > x) at 50 or more decimal digits of working precision."""
+    with mp.workdps(max(mp.mp.dps, 50)):
+        return _ref_logsf(x, weights, dfs, nc, sigma)
+
+
+def _ref_logsf(x, weights, dfs, nc, sigma) -> mp.mpf:
     g_w = [2 * mp.mpf(w) for w in weights if w != 0.0]
     g_a = [mp.mpf(df) / 2 for w, df in zip(weights, dfs) if w != 0.0]
     ncs_in = [0.0] * len(weights) if nc is None else nc
@@ -140,15 +147,15 @@ def mpmath_ref_logsf(
     # 1. Pure normal
     if len(g_w) == 0 and sigma > 0.0:
         z = mx / mp.mpf(sigma)
-        return float(mp.log(mp.mpf("0.5") * mp.erfc(z / mp.sqrt(2))))
+        return mp.log(mp.mpf("0.5") * mp.erfc(z / mp.sqrt(2)))
 
     # 2. Single central Gamma
     if len(g_w) == 1 and g_b[0] == 0 and sigma == 0.0 and g_w[0] > 0:
         my = mx / g_w[0]
         if my <= 0:
-            return 0.0
+            return mp.mpf(0)
         ma = g_a[0]
-        return float(mp.log(mp.gammainc(ma, my, mp.inf) / mp.gamma(ma)))
+        return mp.log(mp.gammainc(ma, my, mp.inf) / mp.gamma(ma))
 
     # 3. Symmetric central Gamma difference w*(G(a) - G(a))
     if (
@@ -176,8 +183,8 @@ def mpmath_ref_logsf(
 
             log_tail = mp.log(mp.quad(pdf_fn, [y, y + 80]))
         if mx >= 0:
-            return float(log_tail)
-        return float(mp.log(-mp.expm1(log_tail)))
+            return log_tail
+        return mp.log(-mp.expm1(log_tail))
 
     # 4. Distinct-weight hypoexponential (all a_i == 1, b_i == 0, sigma == 0, w_i > 0, distinct)
     if (
@@ -195,7 +202,7 @@ def mpmath_ref_logsf(
                 if i != j:
                     coef *= wi / (wi - wj)
             tot += coef * mp.exp(-mx / wi)
-        return float(mp.log(tot))
+        return mp.log(tot)
 
     # 5. General high-precision Bromwich contour with hyperbolic shift
     var = sum(w * w * (a + 2 * b) for w, a, b in zip(g_w, g_a, g_b)) + msig2
@@ -280,5 +287,5 @@ def mpmath_ref_logsf(
     integral = mp.quad(integrand, [0, 1, 5, 25, 100, mp.inf])
     log_tail = mp.re(psi0) + mp.log(integral / mp.pi)
     if upper:
-        return float(log_tail)
-    return float(mp.log(-mp.expm1(log_tail)))
+        return log_tail
+    return mp.log(-mp.expm1(log_tail))

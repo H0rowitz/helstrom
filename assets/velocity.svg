@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="486" viewBox="0 0 960 486" role="img" aria-labelledby="title description">
+<title id="title">Tail probability accuracy on six RadVel cases</title>
+<desc id="description">Each cell shows the number of decimal orders of relative accuracy, capped at fifteen. A zero probability is marked explicitly.</desc>
+<style>
+text { font: 15px 'Sometype Mono', monospace; fill: #191919 }
+.heading { font: 700 29px Archivo, sans-serif }
+.label { font: 600 14px Archivo, sans-serif }
+.note { font-size: 13px; fill: #4f4e48 }
+</style>
+<rect width="960" height="486" fill="#e6e4db"/>
+<rect x="14" y="14" width="932" height="458" fill="#f3f2ed" stroke="#191919"/>
+<path d="M14 15H946" stroke="#191919" stroke-width="3"/>
+<path d="M14 15H156" stroke="#c94a1c" stroke-width="3"/>
+<text x="38" y="61" class="heading">How close was each probability?</text>
+<text x="38" y="91" class="note">Longer bars mean smaller relative errors. A score of 10 means a relative error of 10⁻¹⁰.</text>
+<text x="38" y="131" class="label">RadVel series</text>
+<text x="242" y="131" class="label">Helstrom</text>
+<text x="357" y="131" class="label">Ruben 100d</text>
+<text x="472" y="131" class="label">Ruben quad</text>
+<text x="587" y="131" class="label">Ruben double</text>
+<text x="702" y="131" class="label">Davies</text>
+<text x="817" y="131" class="label">HBE</text>
+<path d="M38 143H922" stroke="#d4d1c7"/>
+<text x="38" y="169">K2-24 HIRES full</text>
+<rect x="242" y="158" width="64" height="10" fill="#d4d1c7"/>
+<rect x="242" y="158" width="57.48" height="10" fill="#c94a1c"/>
+<text x="310" y="168" class="note">13.5</text>
+<rect x="357" y="158" width="64" height="10" fill="#d4d1c7"/>
+<rect x="357" y="158" width="64.00" height="10" fill="#4f4e48"/>
+<text x="425" y="168" class="note">15+</text>
+<text x="472" y="168" class="note">≥100% err</text>
+<text x="587" y="168" class="note">≥100% err</text>
+<text x="702" y="168" class="note">zero</text>
+<text x="817" y="168" class="note">zero</text>
+<path d="M38 185H922" stroke="#d4d1c7"/>
+<text x="38" y="211">K2-24 HIRES visits</text>
+<rect x="242" y="200" width="64" height="10" fill="#d4d1c7"/>
+<rect x="242" y="200" width="64.00" height="10" fill="#c94a1c"/>
+<text x="310" y="210" class="note">15+</text>
+<rect x="357" y="200" width="64" height="10" fill="#d4d1c7"/>
+<rect x="357" y="200" width="64.00" height="10" fill="#4f4e48"/>
+<text x="425" y="210" class="note">15+</text>
+<rect x="472" y="200" width="64" height="10" fill="#d4d1c7"/>
+<rect x="472" y="200" width="64.00" height="10" fill="#4f4e48"/>
+<text x="540" y="210" class="note">15+</text>
+<rect x="587" y="200" width="64" height="10" fill="#d4d1c7"/>
+<rect x="587" y="200" width="56.79" height="10" fill="#4f4e48"/>
+<text x="655" y="210" class="note">13.3</text>
+<rect x="702" y="200" width="64" height="10" fill="#d4d1c7"/>
+<rect x="702" y="200" width="59.90" height="10" fill="#4f4e48"/>
+<text x="770" y="210" class="note">14.0</text>
+<rect x="817" y="200" width="64" height="10" fill="#d4d1c7"/>
+<rect x="817" y="200" width="8.58" height="10" fill="#4f4e48"/>
+<text x="885" y="210" class="note">2.0</text>
+<path d="M38 227H922" stroke="#d4d1c7"/>
+<text x="38" y="253">K2-131 HARPS-N full</text>
+<rect x="242" y="242" width="64" height="10" fill="#d4d1c7"/>
+<rect x="242" y="242" width="62.65" height="10" fill="#c94a1c"/>
+<text x="310" y="252" class="note">14.7</text>
+<rect x="357" y="242" width="64" height="10" fill="#d4d1c7"/>
+<rect x="357" y="242" width="64.00" height="10" fill="#4f4e48"/>
+<text x="425" y="252" class="note">15+</text>
+<rect x="472" y="242" width="64" height="10" fill="#d4d1c7"/>
+<rect x="472" y="242" width="49.13" height="10" fill="#4f4e48"/>
+<text x="540" y="252" class="note">11.5</text>
+<text x="587" y="252" class="note">≥100% err</text>
+<text x="702" y="252" class="note">zero</text>
+<text x="817" y="252" class="note">zero</text>
+<path d="M38 269H922" stroke="#d4d1c7"/>
+<text x="38" y="295">K2-131 HARPS-N visits</text>
+<rect x="242" y="284" width="64" height="10" fill="#d4d1c7"/>
+<rect x="242" y="284" width="64.00" height="10" fill="#c94a1c"/>
+<text x="310" y="294" class="note">15+</text>
+<rect x="357" y="284" width="64" height="10" fill="#d4d1c7"/>
+<rect x="357" y="284" width="64.00" height="10" fill="#4f4e48"/>
+<text x="425" y="294" class="note">15+</text>
+<rect x="472" y="284" width="64" height="10" fill="#d4d1c7"/>
+<rect x="472" y="284" width="64.00" height="10" fill="#4f4e48"/>
+<text x="540" y="294" class="note">15+</text>
+<rect x="587" y="284" width="64" height="10" fill="#d4d1c7"/>
+<rect x="587" y="284" width="63.22" height="10" fill="#4f4e48"/>
+<text x="655" y="294" class="note">14.8</text>
+<rect x="702" y="284" width="64" height="10" fill="#d4d1c7"/>
+<rect x="702" y="284" width="64.00" height="10" fill="#4f4e48"/>
+<text x="770" y="294" class="note">15+</text>
+<rect x="817" y="284" width="64" height="10" fill="#d4d1c7"/>
+<rect x="817" y="284" width="8.14" height="10" fill="#4f4e48"/>
+<text x="885" y="294" class="note">1.9</text>
+<path d="M38 311H922" stroke="#d4d1c7"/>
+<text x="38" y="337">K2-131 PFS full</text>
+<rect x="242" y="326" width="64" height="10" fill="#d4d1c7"/>
+<rect x="242" y="326" width="58.18" height="10" fill="#c94a1c"/>
+<text x="310" y="336" class="note">13.6</text>
+<rect x="357" y="326" width="64" height="10" fill="#d4d1c7"/>
+<rect x="357" y="326" width="64.00" height="10" fill="#4f4e48"/>
+<text x="425" y="336" class="note">15+</text>
+<text x="472" y="336" class="note">≥100% err</text>
+<text x="587" y="336" class="note">≥100% err</text>
+<text x="702" y="336" class="note">zero</text>
+<text x="817" y="336" class="note">zero</text>
+<path d="M38 353H922" stroke="#d4d1c7"/>
+<text x="38" y="379">K2-131 PFS visits</text>
+<rect x="242" y="368" width="64" height="10" fill="#d4d1c7"/>
+<rect x="242" y="368" width="62.92" height="10" fill="#c94a1c"/>
+<text x="310" y="378" class="note">14.7</text>
+<rect x="357" y="368" width="64" height="10" fill="#d4d1c7"/>
+<rect x="357" y="368" width="64.00" height="10" fill="#4f4e48"/>
+<text x="425" y="378" class="note">15+</text>
+<rect x="472" y="368" width="64" height="10" fill="#d4d1c7"/>
+<rect x="472" y="368" width="64.00" height="10" fill="#4f4e48"/>
+<text x="540" y="378" class="note">15+</text>
+<rect x="587" y="368" width="64" height="10" fill="#d4d1c7"/>
+<rect x="587" y="368" width="29.09" height="10" fill="#4f4e48"/>
+<text x="655" y="378" class="note">6.8</text>
+<rect x="702" y="368" width="64" height="10" fill="#d4d1c7"/>
+<rect x="702" y="368" width="30.64" height="10" fill="#4f4e48"/>
+<text x="770" y="378" class="note">7.2</text>
+<rect x="817" y="368" width="64" height="10" fill="#d4d1c7"/>
+<rect x="817" y="368" width="1.21" height="10" fill="#4f4e48"/>
+<text x="885" y="378" class="note">0.3</text>
+<path d="M38 401H922" stroke="#191919"/>
+<text x="38" y="427" class="note">Full uses one mean. Visits allow a separate mean after each gap longer than 12 hours.</text>
+<text x="38" y="451" class="note">Reference via Cohen inversion. Davies uses double precision. Zero means the method returned 0.</text>
+</svg>
